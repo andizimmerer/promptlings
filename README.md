@@ -26,6 +26,8 @@ Restart Claude Code. The plugin adds:
 - a `promptlings` command for Claude's shell
 - hooks that tell you about new skills and challenges
 
+**Updating:** run `/plugin`, open **Installed**, select promptlings and choose **Update now**, then `/reload-plugins` (or restart). From a shell: `claude plugin update promptlings@promptlings`. For automatic updates, open `/plugin` → **Marketplaces** → promptlings and turn on auto-update. It is off by default for third-party marketplaces.
+
 ### Codex CLI and the Codex VS Code extension
 
 The VS Code extension doesn't load plugins, so use the installer. It works for both the CLI and VS Code, because they share `~/.codex`:

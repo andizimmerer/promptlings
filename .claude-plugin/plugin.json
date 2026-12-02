@@ -1,8 +1,15 @@
 {
   "name": "promptlings",
-  "version": "0.1.0",
   "description": "Pixel-art companion creatures that grow with your token usage. Unlock skills per model, customize your buddy, and battle your coworkers.",
-  "author": { "name": "Promptlings contributors" },
+  "author": {
+    "name": "Promptlings contributors"
+  },
   "license": "MIT",
-  "keywords": ["game", "tokens", "usage", "pixel-art", "companion"]
+  "keywords": [
+    "game",
+    "tokens",
+    "usage",
+    "pixel-art",
+    "companion"
+  ]
 }
