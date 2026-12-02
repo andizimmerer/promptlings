@@ -22,7 +22,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional, Sequence
 
-from promptlings import content, usage
+from promptlings import content, describe, usage
 from promptlings.content import Skill, Species
 from promptlings.paths import home
 
@@ -118,8 +118,13 @@ def parse_color(value: str) -> str:
 def customize(st: dict, name: Optional[str] = None, primary: Optional[str] = None,
               secondary: Optional[str] = None, accent: Optional[str] = None,
               eyes_color: Optional[str] = None, eyes: Optional[str] = None,
-              add: Sequence[str] = (), remove: Sequence[str] = (), reset: bool = False) -> dict:
-    """Apply cosmetic changes (all validated before anything changes) and save."""
+              add: Sequence[str] = (), remove: Sequence[str] = (), reset: bool = False,
+              description: Optional[str] = None, paint: Optional[dict] = None,
+              clear_paint: bool = False) -> dict:
+    """Apply cosmetic changes (all validated before anything changes) and save.
+
+    ``paint`` maps ``"x,y"`` to ``"#rrggbb"`` (or None to erase) on the sprite canvas.
+    """
     colors = {k: parse_color(v) for k, v in
               zip(_PALETTE_KEYS, (primary, secondary, accent, eyes_color)) if v}
     if eyes is not None and eyes not in content.EYE_STYLES:
@@ -128,9 +133,17 @@ def customize(st: dict, name: Optional[str] = None, primary: Optional[str] = Non
         if acc not in content.ACCESSORIES:
             raise ValueError(f"unknown accessory {acc!r}; choose from {', '.join(content.ACCESSORIES)}")
     new_name = _clean_name(name) if name is not None else None
+    merged = {} if (reset or clear_paint) else dict(st.get("paint", {}))
+    merged.update(paint or {})
+    if len(merged) > describe.MAX_PAINT:
+        raise ValueError(f"too much paint ({len(merged)} pixels); the limit is {describe.MAX_PAINT} "
+                         "so your creature stays recognizable")
 
     if reset:
-        st.update(colors={}, eyes=DEFAULT_EYES, accessories=[])
+        st.update(colors={}, eyes=DEFAULT_EYES, accessories=[], description="")
+    if description is not None:
+        st["description"] = " ".join(description.split())[:describe.MAX_DESCRIPTION]
+    st["paint"] = merged
     if new_name:
         st["name"] = new_name
     st["colors"].update(colors)
@@ -284,6 +297,8 @@ def appearance(st: dict) -> dict:
         "accessories": list(st.get("accessories", [])),
         "mutations": mutations(st),
         "badges": list(st.get("badges", [])),
+        "description": st.get("description", ""),
+        "paint": dict(st.get("paint", {})),
     }
 
 

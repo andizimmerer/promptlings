@@ -8,6 +8,7 @@ Each subcommand handler takes the parsed ``args`` and returns an exit code.
 from __future__ import annotations
 
 import argparse
+import html
 import importlib
 import json
 import re
@@ -17,7 +18,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable, Optional, Sequence
 
-from promptlings import content, elements, hooks, state, usage
+from promptlings import content, describe, elements, hooks, state, usage
 from promptlings.paths import home
 
 BRANCHES = (("start", "Starter moves"), ("power", "Power"), ("endurance", "Endurance"),
@@ -150,18 +151,33 @@ def cmd_hatch(args: argparse.Namespace) -> int:
 
 @_need_creature
 def cmd_customize(args: argparse.Namespace, st: dict) -> int:
+    words = describe.interpret(args.description) if args.description else describe.Interpretation()
+    colors = {**words.colors, **{k: v for k, v in (("primary", args.primary), ("secondary", args.secondary),
+                                                   ("accent", args.accent), ("eyes", args.eyes_color)) if v}}
     try:
-        state.customize(st, name=args.name, primary=args.primary, secondary=args.secondary,
-                        accent=args.accent, eyes_color=args.eyes_color, eyes=args.eyes,
-                        add=args.add or [], remove=args.remove or [], reset=args.reset)
+        paint: dict = {}
+        for spec in args.paint or []:
+            paint.update(describe.parse_paint(spec))
+        state.customize(st, name=args.name or words.name, primary=colors.get("primary"),
+                        secondary=colors.get("secondary"), accent=colors.get("accent"),
+                        eyes_color=colors.get("eyes"), eyes=args.eyes or words.eyes,
+                        add=[*words.accessories, *(args.add or [])], remove=args.remove or [],
+                        reset=args.reset, description=args.description, paint=paint,
+                        clear_paint=args.clear_paint)
     except ValueError as e:
         print(f"Can't customize: {e}")
         return 1
+    if args.description:
+        print(f"Description saved: \"{st['description']}\"")
+        print(f"Applied from it: {', '.join(words.applied()) or 'nothing preset-shaped'}")
+        if words.leftover:
+            print(f"Not covered by presets: \"{words.leftover}\" -> paint it: run "
+                  "`promptlings show --format grid`, then `promptlings customize --paint \"x,y=#rrggbb ...\"`")
     look = state.appearance(st)
     pal = look["palette"]
     print(f"{st['name']}: primary {pal['primary']}, secondary {pal['secondary']}, "
           f"accent {pal['accent']}, eyes {look['eyes']} {pal['eyes']}, "
-          f"accessories: {', '.join(look['accessories']) or 'none'}")
+          f"accessories: {', '.join(look['accessories']) or 'none'}, painted pixels: {len(look['paint'])}")
     print(f"Accessories: {', '.join(content.ACCESSORIES)} · Eyes: {', '.join(content.EYE_STYLES)}")
     return 0
 
@@ -182,7 +198,7 @@ def _show_target(args: argparse.Namespace) -> Optional[tuple[dict, dict]]:
             print(f"Unknown species {args.species!r}; see `promptlings species`.")
             return None
         look = {"species": sp.id, "palette": dict(sp.palette), "eyes": state.DEFAULT_EYES,
-                "accessories": [], "mutations": [], "badges": []}
+                "accessories": [], "mutations": [], "badges": [], "description": "", "paint": {}}
         info = {"name": sp.name, "species": sp.name, "level": 1, "element": sp.element,
                 "record": {"wins": 0, "losses": 0}, "skills": [s.name for s in sp.skills if not s.requires]}
         return look, info
@@ -213,7 +229,7 @@ def cmd_show(args: argparse.Namespace) -> int:
     mod = _renderer("svg" if fmt in ("svg", "html") else fmt)
     if mod is None:
         return 1
-    if fmt in ("ansi", "emoji"):
+    if fmt in ("ansi", "emoji", "grid"):
         art = mod.render(look)
         caption = f"{emoji_for(info['element'])} {info['name']} · Lv {info['level']} {info['species']}"
         text = f"{art}\n{caption}"
@@ -225,7 +241,7 @@ def cmd_show(args: argparse.Namespace) -> int:
         return 0
     svg = mod.card(look, info)
     body = svg if fmt == "svg" else (
-        f"<!doctype html><html><head><meta charset='utf-8'><title>{info['name']}</title></head>"
+        f"<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(info['name'])}</title></head>"
         f"<body style='margin:0;display:grid;place-items:center;min-height:100vh;background:#1b1d24'>"
         f"{svg}</body></html>")
     out = Path(args.out) if args.out else _card_path(info["name"], fmt)
@@ -347,18 +363,23 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="replace an existing creature")
     s.set_defaults(func=cmd_hatch)
 
-    s = sub.add_parser("customize", help="colors, eyes, accessories, name")
+    s = sub.add_parser("customize", help="describe your creature in free text, or set colors, eyes, accessories, name, paint",
+                       description="Describe the look in your own words, use explicit flags, or both (flags win).")
+    s.add_argument("description", nargs="?", help='free text, e.g. "purple with a top hat and sleepy eyes"')
     for flag in ("--name", "--primary", "--secondary", "--accent", "--eyes-color"):
         s.add_argument(flag)
     s.add_argument("--eyes", choices=content.EYE_STYLES)
     s.add_argument("--add", action="append", metavar="ACCESSORY")
     s.add_argument("--remove", action="append", metavar="ACCESSORY")
-    s.add_argument("--reset", action="store_true", help="back to the species defaults")
+    s.add_argument("--paint", action="append", metavar="SPEC",
+                   help='custom pixels on the 32x32 sprite: "x,y=#rrggbb x1-x2,y1-y2=#rrggbb x,y=none"')
+    s.add_argument("--clear-paint", action="store_true", help="remove all custom pixels")
+    s.add_argument("--reset", action="store_true", help="back to the species defaults (clears paint and description)")
     s.set_defaults(func=cmd_customize)
 
     s = sub.add_parser("show", help="draw your creature")
     s.add_argument("--species", help="preview a starter's default look instead")
-    s.add_argument("--format", choices=("auto", "ansi", "emoji", "svg", "html"), default="auto")
+    s.add_argument("--format", choices=("auto", "ansi", "emoji", "grid", "svg", "html"), default="auto")
     s.add_argument("--out", help="write to this file")
     s.set_defaults(func=cmd_show)
 
