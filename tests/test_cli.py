@@ -88,7 +88,11 @@ class CliTest(unittest.TestCase):
         code, out = run("hook", "session-start")
         self.assertEqual(code, 0)
         payload = json.loads(out)
-        self.assertIn("egg", payload["systemMessage"])
+        banner = payload["systemMessage"]
+        self.assertIn("EGG IS ABOUT TO HATCH", banner)
+        self.assertIn("Send any message", banner)
+        self.assertIn("\\/\\/", banner)  # the cracked ASCII egg
+        self.assertGreater(len(banner.splitlines()), 8)
         ctx = payload["hookSpecificOutput"]["additionalContext"]
         self.assertIn("ONBOARDING", ctx)
         self.assertIn("AskUserQuestion", ctx)

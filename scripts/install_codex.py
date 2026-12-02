@@ -94,7 +94,7 @@ def set_hooks(install: bool) -> None:
         groups = _without_ours(events.get(event, []))
         if install:
             handler = {"type": "command",
-                       "command": f'"{ROOT / "bin" / "promptlings"}" hook {arg} --format text',
+                       "command": f'"{ROOT / "bin" / "promptlings"}" hook {arg} --format codex',
                        "timeout": timeout}
             if status:
                 handler["statusMessage"] = status

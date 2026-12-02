@@ -454,7 +454,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("hook", help="integration hooks")
     s.add_argument("event", choices=("session-start", "prompt-submit"))
-    s.add_argument("--format", choices=("json", "text"), default="json")
+    s.add_argument("--format", choices=("json", "codex", "text"), default="json",
+                   help="json: Claude Code hook JSON; codex: hook JSON, Codex wording; text: plain stdout")
     s.set_defaults(func=cmd_hook, skip_scan=True)
 
     try:

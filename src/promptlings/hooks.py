@@ -1,4 +1,4 @@
-"""SessionStart / UserPromptSubmit hooks for Claude Code (JSON) and Codex (text), plus the status line.
+"""SessionStart / UserPromptSubmit hooks for Claude Code and Codex, plus the status line.
 
 The hook must never break a session: every error is swallowed and it exits 0.
 """
@@ -12,6 +12,7 @@ from promptlings import elements, state, usage
 from promptlings.paths import home
 
 MAX_OUTPUT = 2500
+MAX_SYSTEM_MESSAGE = 1500  # room for the egg banner
 _DECLINED_MARKER = ".onboarding_declined"
 
 
@@ -96,6 +97,31 @@ def allow_onboarding() -> None:
     (home() / _DECLINED_MARKER).unlink(missing_ok=True)
 
 
+EGG = [
+    "            _.-~~~~-._",
+    "          .'    *     '.",
+    "         /   *      *   \\",
+    "        |       *        |",
+    "        |\\/\\/\\/\\/\\/\\/\\/\\/|",
+    "        |   *       *    |",
+    "         \\      *       /",
+    "          '.         .'",
+    "            '-.____.-'",
+]
+
+
+def egg_banner(title: str, lines: list[str]) -> str:
+    """The big hatching notice: an ASCII egg with the text beside it."""
+    width = max(len(a) for a in EGG)
+    text = [title, "=" * len(title), ""] + lines
+    top = max(0, (len(EGG) - len(text)) // 2)
+    text = [""] * top + text
+    rows = max(len(EGG), len(text))
+    art = EGG + [""] * (rows - len(EGG))
+    text += [""] * (rows - len(text))
+    return "\n" + "\n".join(f"{a.ljust(width)}   {t}".rstrip() for a, t in zip(art, text)) + "\n"
+
+
 def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple[str, str]]:
     """(user message, agent instructions) for first-run setup, or None if declined."""
     if resume is None and (home() / _DECLINED_MARKER).exists():
@@ -111,16 +137,31 @@ def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple
              "2) ask for a name (suggest 3 fitting ones); 3) run `promptlings hatch <species> --name \"<name>\"`; "
              "4) ask how it should look in their own words (or 'keep the default'), then run "
              "`promptlings customize \"<their words verbatim>\"` and paint uncovered details as the "
-             "customize skill describes; 5) show it with `promptlings show --format emoji` in a code block "
+             "onboarding skill describes; 5) show it with `promptlings show --format emoji` in a code block "
              "and ask 'Lock it in?' (Lock it in / Change something); 6) on lock-in run `promptlings seal`: "
              "the look is final afterwards, only `promptlings reset` starts over. Then continue with the "
              "user's original request.")
     if resume is not None:
         sp = state.species_of(resume)
-        return (f"🥚 Let's finish setting up {resume['name']}!",
+        banner = egg_banner(f"{resume['name'].upper()} IS STILL HALF IN ITS SHELL!", [
+            f"Your {sp.name} hatched, but its look isn't final yet.",
+            "",
+            ">>> Send any message (try: hatch!) to finish setting it up. <<<",
+        ])
+        return (banner,
                 f"PROMPTLINGS ONBOARDING (unfinished): {resume['name']} the {sp.name} has hatched but its "
                 "look isn't final yet. Continue at step 4. " + steps)
-    return ("🥚 A Promptling egg is about to hatch!", "PROMPTLINGS ONBOARDING (first run): " + steps)
+    banner = egg_banner("A PROMPTLING EGG IS ABOUT TO HATCH!", [
+        "Something is wiggling inside...",
+        "",
+        ">>> Send any message (try: hatch!) and your agent will help",
+        ">>> you pick a starter, name it and design its look.",
+        "",
+        "Not interested right now? Just say 'not now'.",
+    ])
+    return (banner, "PROMPTLINGS ONBOARDING (first run): " + steps +
+            " The user was shown a banner telling them to send any message (e.g. 'hatch!') to start; "
+            "if their first message is just that, start the onboarding right away.")
 
 
 def _arena_updates(fmt: str) -> tuple[list[str], list[str]]:
@@ -162,12 +203,13 @@ _EVENT_NAMES = {"session-start": "SessionStart", "prompt-submit": "UserPromptSub
 
 
 def render(user_msg: str, context: str, fmt: str, event: str = "session-start") -> str:
+    """``json`` (Claude Code) and ``codex`` emit hook JSON; ``text`` is plain stdout (context only)."""
     if fmt == "text":
         return "\n".join(x for x in (user_msg, context) if x)[:MAX_OUTPUT]
     out: dict = {"hookSpecificOutput": {"hookEventName": _EVENT_NAMES[event],
                                         "additionalContext": context[:MAX_OUTPUT]}}
     if user_msg:
-        out["systemMessage"] = user_msg[:280]
+        out["systemMessage"] = user_msg[:MAX_SYSTEM_MESSAGE]
     return json.dumps(out, ensure_ascii=False)
 
 
