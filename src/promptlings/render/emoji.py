@@ -1,13 +1,13 @@
 """Emoji-square rendering for agent chat (Claude Code / Codex markdown).
 
-The 32x32 sprite is quantized per pixel to the nine coloured squares that
-render consistently across platforms, then downsampled 2x2 -> 1 (mode of the
-block, transparent only when it dominates, eyes always kept) and cropped.
+The 32x32 sprite is quantized per pixel to the twelve colours chat can show
+(nine squares plus the pink / light-blue / grey hearts), downsampled 2x2 -> 1
+(mode of the block, transparent only when it dominates) and cropped. Eyes become
+round dots (⚫🔵…) so they read as eyes.
 
-Transparent cells use a *background square* instead of spaces: chat UIs trim
-or collapse leading whitespace (including U+3000), which would shear the art.
-``bg="auto"`` picks whichever of ⬛ / ⬜ the creature itself uses least, so the
-silhouette stays readable in both dark and light themes.
+Transparent cells default to U+3000 (an invisible, emoji-wide space). That needs
+a fenced code block, since chat UIs trim leading whitespace elsewhere;
+``bg="auto"`` falls back to a ⬛ / ⬜ background square for those places.
 """
 
 from __future__ import annotations
@@ -28,8 +28,16 @@ SQUARES: Tuple[Tuple[str, Tuple[int, int, int]], ...] = (
     ("🟫", (193, 105, 79)),
     ("⬛", (49, 55, 61)),
     ("⬜", (230, 231, 232)),
+    # Unicode 15 hearts add the colours squares lack (pink, light blue, grey).
+    ("🩷", (247, 140, 190)),
+    ("🩵", (130, 205, 245)),
+    ("🩶", (155, 160, 168)),
 )
 BLACK, WHITE = "⬛", "⬜"
+BLANK = "\u3000"  # ideographic space: as wide as an emoji, invisible (needs a code block)
+# Eyes are drawn as round dots so they read as eyes, not as more body.
+EYE_DOTS = {"🟥": "🔴", "🟧": "🟠", "🟨": "🟡", "🟩": "🟢", "🟦": "🔵", "🟪": "🟣", "🟫": "🟤",
+            "⬛": "⚫", "⬜": "⚪", "🩷": "🟣", "🩵": "🔵", "🩶": "⚫"}
 
 
 def _oklab(rgb: Sequence[int]) -> Tuple[float, float, float]:
@@ -89,8 +97,8 @@ def to_squares(appearance: dict, scale: int = 2) -> List[List[Optional[str]]]:
                 row.append(None)
                 continue
             eye_px = [c for p, c in colored if p in eyes]
-            if len(eye_px) * 4 >= 3 * len(cells):
-                row.append(nearest(eye_px[0]))
+            if eye_px and len(eye_px) * 4 >= len(cells):
+                row.append(EYE_DOTS[nearest(eye_px[0])])
                 continue
             counts = Counter(nearest(c) for _, c in colored)
             top = max(counts.values())
@@ -118,11 +126,32 @@ def pick_background(squares: List[List[Optional[str]]]) -> str:
     return WHITE if counts.get(BLACK, 0) > counts.get(WHITE, 0) else BLACK
 
 
-def render(appearance: dict, bg: str = "auto") -> str:
+def gallery(items: Sequence[Tuple[str, dict]], columns: int = 3, bg: str = BLANK) -> str:
+    """Several creatures side by side, bottom-aligned, each with a label above."""
+    grids = [(label, to_squares(look)) for label, look in items]
+    out: List[str] = []
+    for i in range(0, len(grids), columns):
+        chunk = grids[i:i + columns]
+        height = max(len(g) for _, g in chunk)
+        widths = [max(len(g[0]), (len(label) + 1) // 2) for label, g in chunk]
+        out.append("  ".join(label.ljust(2 * w) for (label, _), w in zip(chunk, widths)).rstrip())
+        for r in range(height):
+            cells = []
+            for (_, g), w in zip(chunk, widths):
+                offset = r - (height - len(g))
+                row = g[offset] if offset >= 0 else []
+                cells.append("".join(c or bg for c in row) + bg * (w - len(row)))
+            out.append(bg.join(cells).rstrip(BLANK + " "))
+        out.append("")
+    return "\n".join(out).rstrip()
+
+
+def render(appearance: dict, bg: str = BLANK) -> str:
     """Creature as lines of emoji squares (≤16 wide).
 
-    ``bg``: ``"auto"`` (default), or any string used for transparent cells
-    (e.g. ``"⬛"``, ``"⬜"``).
+    ``bg``: string for transparent cells. The default ideographic space keeps the
+    background invisible inside a code block; ``"auto"`` picks ⬛ or ⬜ instead,
+    for places that strip whitespace.
     """
     squares = to_squares(appearance)
     fill = pick_background(squares) if bg == "auto" else bg

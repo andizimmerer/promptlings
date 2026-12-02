@@ -121,12 +121,13 @@ def cmd_status(args: argparse.Namespace, st: dict) -> int:
 
 
 def cmd_species(args: argparse.Namespace) -> int:
-    emoji_mod = _renderer("emoji") if args.emoji else None
-    for sp in content.SPECIES.values():
+    if args.emoji and (emoji_mod := _renderer("emoji")):
+        starters = list(content.SPECIES.values())
+        print(emoji_mod.gallery([(f"{i} {sp.name}", _default_look(sp)) for i, sp in enumerate(starters, 1)]))
+        print()
+    for i, sp in enumerate(content.SPECIES.values(), 1):
         b = sp.base
-        if emoji_mod:
-            print(emoji_mod.render(_default_look(sp)))
-        print(f"{emoji_for(sp.element)} {sp.id:<9} {sp.name} ({sp.element}) - {sp.blurb}")
+        print(f"{i} {emoji_for(sp.element)} {sp.id:<9} {sp.name} ({sp.element}) - {sp.blurb}")
         print(f"   HP {b['hp']}  ATK {b['atk']}  DEF {b['def']}  SPD {b['spd']}\n")
     return 0
 

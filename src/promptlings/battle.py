@@ -462,7 +462,7 @@ class _Battle:
                 "{s}! {t} takes {d}.", "{n} hits {t} with {s}: {d} damage.",
             ], **fmt) + multi
         desc = elements.describe(eff)
-        if eff >= 2:
+        if eff >= elements.SUPER:
             line += " " + self.pick(["It's super effective!", "Super effective — that one stung!",
                                      "The type chart smiles upon {n}."], **fmt)
         elif eff <= 0.25:
@@ -470,7 +470,7 @@ class _Battle:
                                      "{t} barely notices."], desc=desc, **fmt)
         elif eff < 1 and not flavor:
             line += f" It's {desc} ({fmt['m']})."
-        elif 1 < eff < 2:
+        elif 1 < eff < elements.SUPER:
             line += f" Reality flickers — {desc} ({fmt['m']})."
         return line
 

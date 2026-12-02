@@ -93,7 +93,7 @@ class Species:
 
 
 # Effect vocabulary understood by the battle engine:
-#   burn{chance,turns}       target loses 6% max HP per turn
+#   burn{chance,turns}       target loses battle.BURN_PCT% (4%) of max HP per turn
 #   soak{chance,turns}       target speed -30%
 #   root{chance,turns}       target has 35% chance to lose its turn
 #   stun{chance}             target skips its next turn

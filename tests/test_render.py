@@ -198,7 +198,7 @@ class TextRenderTest(unittest.TestCase):
             self.assertLessEqual(len(out.splitlines()), 16)
 
     def test_emoji(self):
-        allowed = {sq for sq, _ in emoji.SQUARES}
+        allowed = {sq for sq, _ in emoji.SQUARES} | set(emoji.EYE_DOTS.values()) | {emoji.BLANK}
         for sid in content.SPECIES:
             out = emoji.render(appearance(sid, mutations=["halo"]))
             lines = out.splitlines()
@@ -207,6 +207,21 @@ class TextRenderTest(unittest.TestCase):
                 self.assertLessEqual(len(line), 16)
                 self.assertTrue(set(line) <= allowed, set(line) - allowed)
             self.assertEqual(len({len(line) for line in lines}), 1)  # rectangular
+
+    def test_emoji_eyes_are_dots(self):
+        out = emoji.render(appearance("emberkit"))
+        self.assertTrue(set(out) & set(emoji.EYE_DOTS.values()))
+
+    def test_emoji_gallery(self):
+        items = [(f"{i} {sid}", appearance(sid)) for i, sid in enumerate(content.SPECIES, 1)]
+        out = emoji.gallery(items, columns=3)
+        for i, sid in enumerate(content.SPECIES, 1):
+            self.assertIn(f"{i} {sid}", out)
+        def columns(line):  # emoji and U+3000 are two terminal columns wide
+            return sum(1 if ord(ch) < 0x2000 else 2 for ch in line)
+
+        widths = {columns(line) for line in out.splitlines() if line}
+        self.assertLessEqual(max(widths), 2 * (3 * 16 + 2))  # three creatures plus two gaps
 
     def test_emoji_nearest(self):
         self.assertEqual(emoji.nearest("#e04848"), "🟥")
