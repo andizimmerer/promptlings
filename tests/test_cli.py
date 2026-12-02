@@ -47,10 +47,20 @@ class CliTest(unittest.TestCase):
         self.assertIn("promptlings species", out)
         self.assertEqual(run("species")[0], 0)
 
-    def test_hatch_refuses_without_force(self) -> None:
+    def test_onboarding_seal_and_reset(self) -> None:
         self.hatch()
         self.assertEqual(run("hatch", "pebblop", "--name", "Rocky")[0], 1)
-        self.assertEqual(run("hatch", "pebblop", "--name", "Rocky", "--force")[0], 0)
+        self.assertEqual(run("onboarding")[1].strip(), "in progress")
+        self.assertEqual(run("customize", "purple with a top hat")[0], 0)
+        self.assertEqual(run("seal")[0], 0)
+        self.assertEqual(run("onboarding")[1].strip(), "done")
+        code, out = run("customize", "--primary", "red")
+        self.assertEqual(code, 1)
+        self.assertIn("reset", out)
+        self.assertEqual(run("reset")[0], 1)  # needs --yes
+        self.assertEqual(run("reset", "--yes")[0], 0)
+        self.assertEqual(run("onboarding")[1].strip(), "not started")
+        self.assertEqual(run("hatch", "pebblop", "--name", "Rocky")[0], 0)
 
     def test_status_tree_usage_json(self) -> None:
         self.hatch()
@@ -77,9 +87,18 @@ class CliTest(unittest.TestCase):
     def test_hook_session_start(self) -> None:
         code, out = run("hook", "session-start")
         self.assertEqual(code, 0)
-        self.assertIn("promptlings species", json.loads(out)["systemMessage"])
-        self.assertEqual(run("hook", "session-start")[1], "")  # hint shown only once
+        payload = json.loads(out)
+        self.assertIn("egg", payload["systemMessage"])
+        ctx = payload["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("ONBOARDING", ctx)
+        self.assertIn("AskUserQuestion", ctx)
+        self.assertIn("promptlings seal", ctx)
+        self.assertIn("ONBOARDING", run("hook", "session-start")[1])  # offered every session
+        run("onboarding", "--never")
+        self.assertEqual(run("hook", "session-start")[1], "")
         run("hatch", "emberkit", "--name", "Blaze")
+        self.assertIn("unfinished", run("hook", "session-start")[1])
+        run("seal")
         out = json.loads(run("hook", "session-start")[1])
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
         self.assertIn("Blaze", out["hookSpecificOutput"]["additionalContext"])

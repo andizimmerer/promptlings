@@ -12,7 +12,7 @@ from promptlings import elements, state, usage
 from promptlings.paths import home
 
 MAX_OUTPUT = 2500
-_HINT_MARKER = ".hatch_hint_shown"
+_DECLINED_MARKER = ".onboarding_declined"
 
 
 def status_line(st: Optional[dict], ledger: dict) -> str:
@@ -86,16 +86,41 @@ def challenge_popup(ch_info: dict, fmt: str) -> str:
     return f"ARENA CHALLENGE: {facts} {ask}{act}"
 
 
-def _hatch_hint() -> Optional[tuple[str, str]]:
-    """One-time nudge for users who installed the plugin but never hatched."""
-    marker = home() / _HINT_MARKER
-    if marker.exists():
-        return None
+def decline_onboarding() -> None:
+    marker = home() / _DECLINED_MARKER
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    return ("🥚 A Promptlings egg is waiting: run `promptlings species` to choose a companion.",
-            "Promptlings is installed but no creature has hatched yet. If the user is interested, "
-            "suggest `promptlings species` and `promptlings hatch <species> --name <name>`.")
+
+
+def allow_onboarding() -> None:
+    (home() / _DECLINED_MARKER).unlink(missing_ok=True)
+
+
+def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple[str, str]]:
+    """(user message, agent instructions) for first-run setup, or None if declined."""
+    if resume is None and (home() / _DECLINED_MARKER).exists():
+        return None
+    ask = ("your ask-the-user question tool (AskUserQuestion in Claude Code; it allows max 4 options, "
+           "so split the six starters over two questions, put each starter's emoji sprite in the option "
+           "preview, and remember users can always type their own answer)") if fmt == "json" else (
+           "short questions in chat (use a question/choice tool if you have one)")
+    steps = ("Run the Promptlings onboarding before handling the user's first request, keep it playful "
+             f"and quick, and use {ask}: "
+             "1) run `promptlings species --emoji`, let the user pick a starter (offer 'Not now' too; on "
+             "'Not now' just continue, on 'Never' run `promptlings onboarding --never`); "
+             "2) ask for a name (suggest 3 fitting ones); 3) run `promptlings hatch <species> --name \"<name>\"`; "
+             "4) ask how it should look in their own words (or 'keep the default'), then run "
+             "`promptlings customize \"<their words verbatim>\"` and paint uncovered details as the "
+             "customize skill describes; 5) show it with `promptlings show --format emoji` in a code block "
+             "and ask 'Lock it in?' (Lock it in / Change something); 6) on lock-in run `promptlings seal`: "
+             "the look is final afterwards, only `promptlings reset` starts over. Then continue with the "
+             "user's original request.")
+    if resume is not None:
+        sp = state.species_of(resume)
+        return (f"🥚 Let's finish setting up {resume['name']}!",
+                f"PROMPTLINGS ONBOARDING (unfinished): {resume['name']} the {sp.name} has hatched but its "
+                "look isn't final yet. Continue at step 4. " + steps)
+    return ("🥚 A Promptling egg is about to hatch!", "PROMPTLINGS ONBOARDING (first run): " + steps)
 
 
 def _arena_updates(fmt: str) -> tuple[list[str], list[str]]:
@@ -118,7 +143,9 @@ def _messages(event: str, fmt: str) -> Optional[tuple[str, str]]:
     ledger = usage.scan()
     st = state.load()
     if st is None:
-        return _hatch_hint() if event == "session-start" else None
+        return onboarding_prompt(fmt) if event == "session-start" else None
+    if not state.is_sealed(st) and event == "session-start":
+        return onboarding_prompt(fmt, resume=st)
     news = unlock_news(st, state.refresh_unlocks(st, ledger))
     arena_user, arena_agent = _arena_updates(fmt)
     if event == "session-start":

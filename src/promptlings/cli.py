@@ -121,19 +121,26 @@ def cmd_status(args: argparse.Namespace, st: dict) -> int:
 
 
 def cmd_species(args: argparse.Namespace) -> int:
+    emoji_mod = _renderer("emoji") if args.emoji else None
     for sp in content.SPECIES.values():
         b = sp.base
+        if emoji_mod:
+            print(emoji_mod.render(_default_look(sp)))
         print(f"{emoji_for(sp.element)} {sp.id:<9} {sp.name} ({sp.element}) - {sp.blurb}")
-        print(f"   HP {b['hp']}  ATK {b['atk']}  DEF {b['def']}  SPD {b['spd']}")
-    print("\nHatch one with: promptlings hatch <species> --name <name>")
+        print(f"   HP {b['hp']}  ATK {b['atk']}  DEF {b['def']}  SPD {b['spd']}\n")
     return 0
+
+
+def _default_look(sp: content.Species) -> dict:
+    return {"species": sp.id, "palette": dict(sp.palette), "eyes": state.DEFAULT_EYES,
+            "accessories": [], "mutations": [], "badges": [], "description": "", "paint": {}}
 
 
 def cmd_hatch(args: argparse.Namespace) -> int:
     old = state.load()
-    if old is not None and not args.force:
+    if old is not None:
         print(f"You already have {old['name']} the {state.species_of(old).name}. "
-              "Use --force to start over (this releases it).")
+              "`promptlings reset` releases it so you can hatch a new one.")
         return 1
     try:
         st = state.hatch(args.species.lower(), args.name)
@@ -142,10 +149,43 @@ def cmd_hatch(args: argparse.Namespace) -> int:
         return 1
     state.refresh_unlocks(st, args.ledger)
     sp = state.species_of(st)
-    print(f"{emoji_for(sp.element)} The egg cracks... {st['name']} the {sp.name} hatched! "
-          f"It is Lv {state.level(st, args.ledger)} thanks to the "
-          f"{state.NEST_EGG_DAYS}-day nest egg of recent usage.")
-    print("Try: promptlings show · promptlings tree · promptlings customize --add tophat")
+    lvl = state.level(st, args.ledger)
+    boost = f" thanks to the {state.NEST_EGG_DAYS}-day nest egg of recent usage" if lvl > 1 else ""
+    print(f"{emoji_for(sp.element)} The egg cracks... {st['name']} the {sp.name} hatched! It is Lv {lvl}{boost}.")
+    print("Customize its look with `promptlings customize \"<description>\"`, "
+          "then `promptlings seal` to make it final.")
+    return 0
+
+
+@_need_creature
+def cmd_seal(args: argparse.Namespace, st: dict) -> int:
+    state.seal(st)
+    print(f"{st['name']}'s look is final. Welcome to Promptlings!")
+    return 0
+
+
+def cmd_reset(args: argparse.Namespace) -> int:
+    st = state.load()
+    if st is None:
+        print("Nothing to reset: no Promptling yet.")
+        return 0
+    if not args.yes:
+        print(f"This releases {st['name']} the {state.species_of(st).name} for good (level, skills, record). "
+              "Token history is kept. Re-run with --yes to confirm.")
+        return 1
+    state.reset()
+    hooks.allow_onboarding()
+    print(f"{st['name']} waves goodbye. A new egg is waiting: your agent will walk you through hatching.")
+    return 0
+
+
+def cmd_onboarding(args: argparse.Namespace) -> int:
+    if args.never:
+        hooks.decline_onboarding()
+        print("OK, Promptlings won't offer onboarding again. `promptlings reset` brings the offer back.")
+        return 0
+    st = state.load()
+    print("not started" if st is None else ("in progress" if not state.is_sealed(st) else "done"))
     return 0
 
 
@@ -355,15 +395,26 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_status)
 
-    sub.add_parser("species", help="list the starters").set_defaults(func=cmd_species)
+    s = sub.add_parser("species", help="list the starters")
+    s.add_argument("--emoji", action="store_true", help="include a sprite preview of each")
+    s.set_defaults(func=cmd_species)
 
-    s = sub.add_parser("hatch", help="hatch a starter")
+    s = sub.add_parser("hatch", help="hatch a starter (onboarding)")
     s.add_argument("species", choices=sorted(content.SPECIES), type=str.lower)
     s.add_argument("--name", required=True)
-    s.add_argument("--force", action="store_true", help="replace an existing creature")
     s.set_defaults(func=cmd_hatch)
 
-    s = sub.add_parser("customize", help="describe your creature in free text, or set colors, eyes, accessories, name, paint",
+    sub.add_parser("seal", help="finish onboarding: make the look final").set_defaults(func=cmd_seal)
+
+    s = sub.add_parser("reset", help="release your Promptling and start onboarding again")
+    s.add_argument("--yes", action="store_true", help="confirm")
+    s.set_defaults(func=cmd_reset)
+
+    s = sub.add_parser("onboarding", help="onboarding status")
+    s.add_argument("--never", action="store_true", help="stop offering onboarding")
+    s.set_defaults(func=cmd_onboarding, skip_scan=True)
+
+    s = sub.add_parser("customize", help="(onboarding) describe the look in free text, or set colors, eyes, accessories, name, paint",
                        description="Describe the look in your own words, use explicit flags, or both (flags win).")
     s.add_argument("description", nargs="?", help='free text, e.g. "purple with a top hat and sleepy eyes"')
     for flag in ("--name", "--primary", "--secondary", "--accent", "--eyes-color"):

@@ -86,9 +86,29 @@ def hatch(species_id: str, name: str, handle: Optional[str] = None) -> dict:
         "loadout": None, "form": 0,
         "record": {"wins": 0, "losses": 0, "streak": 0},
         "badges": [], "applied_battles": [],
+        "sealed": False,  # the look can be changed until onboarding seals it
     }
     save(st)
     return st
+
+
+def is_sealed(st: dict) -> bool:
+    return bool(st.get("sealed", True))
+
+
+def seal(st: dict) -> None:
+    """Finish onboarding: from now on the creature looks the way it looks."""
+    st["sealed"] = True
+    save(st)
+
+
+def reset() -> bool:
+    """Release the creature. Token history (the ledger) and arena settings are kept."""
+    path = state_path()
+    if not path.exists():
+        return False
+    path.unlink()
+    return True
 
 
 def species_of(st: dict) -> Species:
@@ -123,8 +143,12 @@ def customize(st: dict, name: Optional[str] = None, primary: Optional[str] = Non
               clear_paint: bool = False) -> dict:
     """Apply cosmetic changes (all validated before anything changes) and save.
 
+    Only allowed during onboarding; afterwards the look is final (``reset`` starts over).
+
     ``paint`` maps ``"x,y"`` to ``"#rrggbb"`` (or None to erase) on the sprite canvas.
     """
+    if is_sealed(st):
+        raise ValueError(f"{st['name']}'s look is final. `promptlings reset` releases it and starts over")
     colors = {k: parse_color(v) for k, v in
               zip(_PALETTE_KEYS, (primary, secondary, accent, eyes_color)) if v}
     if eyes is not None and eyes not in content.EYE_STYLES:

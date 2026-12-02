@@ -13,7 +13,7 @@ Tool output is often collapsed in the UI, so **copy any sprite or table the user
 
 ## Steps
 
-1. Run `promptlings status`. If it says no creature has hatched yet, switch to the **hatch** skill.
+1. Run `promptlings status`. If no creature has hatched yet, run the **onboarding** skill.
 2. Run `promptlings show --format emoji` and paste the sprite.
 3. Summarize: name, species and element, level, record, and the 1–3 closest skill unlocks with their progress (which model, which metric, how far).
 4. If the user asks about raw usage, run `promptlings usage` (add `--days N` for a window).

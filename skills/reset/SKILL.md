@@ -1,0 +1,16 @@
+---
+name: reset
+description: Release the user's Promptling and start over with a new starter, name and look. Use when the user wants to reset, restart, replace or re-hatch their Promptling, or change its (otherwise final) appearance.
+---
+
+# Promptlings: reset
+
+## Running the CLI
+
+Everything goes through the `promptlings` command, which needs only Python 3. If `promptlings` is not on PATH, run the launcher at `bin/promptlings` in the plugin root (two directories above this SKILL.md, also available as `${CLAUDE_PLUGIN_ROOT}/bin/promptlings` in Claude Code).
+
+Tool output is often collapsed in the UI, so **copy any sprite or table the user should see into your reply**, inside a fenced code block so emoji pixels stay aligned.
+
+1. Run `promptlings status` and tell the user what they'd lose: level and unlocked skills (they come back as token usage is recounted from the new hatch date with a 14-day nest egg), the battle record and form. Their token history and arena settings are kept.
+2. Ask for confirmation (in Claude Code with AskUserQuestion: "Release <name>" / "Keep <name>"). Never reset without an explicit yes.
+3. On yes, run `promptlings reset --yes`, then run the **onboarding** skill right away to hatch the new Promptling.

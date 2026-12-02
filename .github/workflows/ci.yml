@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.9", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Manifests are valid JSON
+        run: |
+          for f in .claude-plugin/*.json .codex-plugin/*.json .agents/plugins/*.json hooks/hooks.json; do
+            python -m json.tool "$f" > /dev/null || exit 1
+          done
+      - name: Unit tests (stdlib only, Pillow-dependent tests skip)
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+        env:
+          GIT_AUTHOR_NAME: ci
+          GIT_AUTHOR_EMAIL: ci@example.com
+          GIT_COMMITTER_NAME: ci
+          GIT_COMMITTER_EMAIL: ci@example.com
+      - name: CLI smoke test
+        run: |
+          export PROMPTLINGS_HOME="$RUNNER_TEMP/pl" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/none" CODEX_HOME="$RUNNER_TEMP/none"
+          bin/promptlings species
+          bin/promptlings hatch gustail --name Zephyr
+          bin/promptlings customize "mint body with a top hat and sparkly eyes"
+          bin/promptlings seal
+          bin/promptlings show --format emoji
+          bin/promptlings tree
+          bin/promptlings wild --level 10

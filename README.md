@@ -22,7 +22,7 @@ Your creature lives in `~/.promptlings/`, which every agent shares. Install Prom
 
 Restart Claude Code. The plugin adds:
 
-- slash commands `/promptlings:buddy`, `/promptlings:hatch`, `/promptlings:customize`, `/promptlings:skill-tree`, `/promptlings:arena`
+- slash commands `/promptlings:buddy`, `/promptlings:skill-tree`, `/promptlings:arena` and `/promptlings:reset`
 - a `promptlings` command for Claude's shell
 - hooks that tell you about new skills and challenges
 
@@ -47,18 +47,16 @@ To update, `git pull` in the clone. To remove everything: `python3 ~/promptlings
 
 ## Get started
 
-Ask your agent "show me the Promptlings starters", or run:
+There is nothing to set up by hand. The **first time you start a session** after installing, your agent hatches your Promptling with you:
 
-```sh
-promptlings species                    # the six starters
-promptlings hatch emberkit --name Blaze
-promptlings customize --primary purple --add tophat --eyes sparkle
-promptlings show                       # your creature in the terminal
-promptlings tree                       # skill tree with progress per model
-promptlings wild                       # practice battle, no stakes
-```
+1. **Pick a starter** from the six, shown with sprite previews.
+2. **Name it.**
+3. **Describe its look in your own words**: *"lavender with a red lightning scar, sleepy eyes and a tiny top hat"*. Presets cover colors, eyes and accessories. Anything else (scars, freckles, a mustache…) the agent paints onto the sprite pixel by pixel.
+4. **Lock it in.** From then on it looks the way it looks.
 
-Your creature starts with a 14-day "nest egg" of recent usage, so it doesn't hatch at level 1.
+Say "Not now" and you'll be asked again next session. Changed your mind later? **`/promptlings:reset`** (or "reset my promptling") releases it and starts onboarding again. Your token history is kept, and a fresh creature starts with a 14-day "nest egg" of recent usage, so it rarely hatches at level 1.
+
+After that, just ask: *"show my promptling"*, *"what's my next unlock?"*, *"fight a wild one"*. Or use the CLI directly: `promptlings status`, `promptlings show`, `promptlings tree`, `promptlings wild`.
 
 ## Play with your coworkers
 
