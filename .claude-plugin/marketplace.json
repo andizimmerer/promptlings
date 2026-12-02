@@ -1,0 +1,11 @@
+{
+  "name": "promptlings",
+  "owner": { "name": "Promptlings contributors" },
+  "plugins": [
+    {
+      "name": "promptlings",
+      "source": "./",
+      "description": "Pixel-art companion creatures that grow with your token usage."
+    }
+  ]
+}

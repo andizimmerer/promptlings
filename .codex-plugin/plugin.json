@@ -1,0 +1,21 @@
+{
+  "name": "promptlings",
+  "version": "0.1.0",
+  "description": "Pixel-art companion creatures that grow with your token usage. Unlock skills per model, customize your buddy, and battle your coworkers.",
+  "author": { "name": "Promptlings contributors" },
+  "license": "MIT",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Promptlings",
+    "shortDescription": "Token-powered pixel pets",
+    "longDescription": "Hatch a pixel-art companion that levels up from your Claude and Codex token usage. Reach per-model token goals to unlock skills (some change its look), then challenge coworkers' Promptlings in a private team arena and watch the battle replay.",
+    "developerName": "Promptlings contributors",
+    "category": "Developer Tools",
+    "capabilities": ["Tracks local token usage", "Pixel-art companion", "Team battles via a private git repo or shared folder"],
+    "defaultPrompt": ["Show my Promptling", "Show my skill tree"],
+    "brandColor": "#e8622c",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

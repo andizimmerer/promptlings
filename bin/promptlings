@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+# Launcher for the Promptlings CLI. Works from a checkout, a Claude Code plugin
+# install (bin/ is on PATH) or a Codex plugin cache, without pip installing.
+set -e
+self="$0"
+while [ -L "$self" ]; do
+  target="$(readlink "$self")"
+  case "$target" in /*) self="$target" ;; *) self="$(dirname "$self")/$target" ;; esac
+done
+root="$(cd "$(dirname "$self")/.." && pwd)"
+PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m promptlings "$@"
