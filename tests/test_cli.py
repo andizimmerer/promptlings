@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from promptlings import cli
+
+TS = "2026-11-20T12:00:00.000Z"
+
+
+def run(*argv: str) -> tuple[int, str]:
+    out = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(io.StringIO()):
+        code = cli.main(list(argv))
+    return code, out.getvalue()
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        env = {"PROMPTLINGS_HOME": str(self.tmp / "home"), "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"),
+               "CODEX_HOME": str(self.tmp / "codex"), "USER": "tester"}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        proj = self.tmp / "claude" / "projects" / "p"
+        proj.mkdir(parents=True)
+        line = {"type": "assistant", "timestamp": TS, "requestId": "r1",
+                "message": {"id": "m1", "model": "claude-opus-5-5",
+                            "usage": {"input_tokens": 5, "output_tokens": 70_000}}}
+        (proj / "s.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
+
+    def hatch(self) -> None:
+        self.assertEqual(run("hatch", "emberkit", "--name", "Blaze")[0], 0)
+
+    def test_not_hatched(self) -> None:
+        code, out = run("status")
+        self.assertEqual(code, 1)
+        self.assertIn("promptlings species", out)
+        self.assertEqual(run("species")[0], 0)
+
+    def test_hatch_refuses_without_force(self) -> None:
+        self.hatch()
+        self.assertEqual(run("hatch", "pebblop", "--name", "Rocky")[0], 1)
+        self.assertEqual(run("hatch", "pebblop", "--name", "Rocky", "--force")[0], 0)
+
+    def test_status_tree_usage_json(self) -> None:
+        self.hatch()
+        status = json.loads(run("status", "--json")[1])
+        self.assertEqual(status["name"], "Blaze")
+        tree = json.loads(run("tree", "--json")[1])
+        self.assertEqual(len(tree), 13)
+        usage = json.loads(run("usage", "--json")[1])
+        self.assertEqual(usage["models"]["claude-opus-5-5"]["output"], 70_000)
+        self.assertEqual(run("usage", "--days", "3")[0], 0)
+
+    def test_text_commands(self) -> None:
+        self.hatch()
+        for argv in (["status"], ["tree"], ["usage"], ["scan"], ["loadout"], ["statusline"],
+                     ["customize", "--primary", "purple", "--add", "tophat"]):
+            code, out = run(*argv)
+            self.assertEqual(code, 0, argv)
+            self.assertTrue(out.strip(), argv)
+        self.assertIn("???", run("tree")[1])
+        self.assertEqual(run("loadout", "fire_breath", "headbutt")[0], 0)
+        self.assertEqual(run("loadout", "inferno")[0], 1)
+        self.assertEqual(run("customize", "--add", "jetpack")[0], 1)
+
+    def test_hook_session_start(self) -> None:
+        code, out = run("hook", "session-start")
+        self.assertEqual(code, 0)
+        self.assertIn("promptlings species", json.loads(out)["systemMessage"])
+        self.assertEqual(run("hook", "session-start")[1], "")  # hint shown only once
+        run("hatch", "emberkit", "--name", "Blaze")
+        out = json.loads(run("hook", "session-start")[1])
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        self.assertIn("Blaze", out["hookSpecificOutput"]["additionalContext"])
+        text = run("hook", "session-start", "--format", "text")[1]
+        self.assertIn("Blaze", text)
+        self.assertLess(len(text), 1500)
+
+
+if __name__ == "__main__":
+    unittest.main()

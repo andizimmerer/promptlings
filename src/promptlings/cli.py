@@ -1,0 +1,417 @@
+"""``promptlings`` command line interface.
+
+Each subcommand handler takes the parsed ``args`` and returns an exit code.
+``main`` scans usage before dispatching and exposes the ledger as
+``args.ledger`` (subcommands registered by ``cli_arena`` get it too).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import re
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+from types import ModuleType
+from typing import Callable, Optional, Sequence
+
+from promptlings import content, elements, hooks, state, usage
+from promptlings.paths import home
+
+BRANCHES = (("start", "Starter moves"), ("power", "Power"), ("endurance", "Endurance"),
+            ("mastery", "Mastery"), ("capstone", "Capstone"), ("secret", "Secret"))
+_SHORT_FAMILY = {"any": "Any model", "claude": "Claude", "openai": "OpenAI/Codex", "codex": "Codex"}
+_METRIC_LABEL = {"cache_read": "cache reads", "active_days": "active days"}
+_NOT_HATCHED = ("No Promptling yet! Run `promptlings species` to meet the starters, then "
+                "`promptlings hatch <species> --name <name>`.")
+
+
+# ---- formatting helpers --------------------------------------------------
+
+
+def fmt_tokens(n: int) -> str:
+    for size, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "k")):
+        if n >= size:
+            value = n / size
+            precise = value < 10 or (value < 100 and suffix != "k")
+            return f"{value:.1f}{suffix}" if precise else f"{value:.0f}{suffix}"
+    return str(n)
+
+
+def bar(pct: int, width: int = 8) -> str:
+    filled = max(0, min(width, round(width * pct / 100)))
+    return "▓" * filled + "░" * (width - filled)
+
+
+def cond_label(family: str, metric: str) -> str:
+    fam = _SHORT_FAMILY.get(family, family.capitalize())
+    return f"{fam} {_METRIC_LABEL.get(metric, metric)}"
+
+
+def cond_text(c: dict) -> str:
+    """``Opus output 412k/1.0M  ▓▓▓▓░░░░ 41%``"""
+    return (f"{cond_label(c['family'], c['metric'])} {fmt_tokens(c['have'])}/{fmt_tokens(c['need'])}"
+            f"  {bar(c['pct'])} {c['pct']}%")
+
+
+def emoji_for(element: str) -> str:
+    return elements.ELEMENT_EMOJI.get(element, "")
+
+
+def _skill_name(skill_id: str) -> str:
+    return content.all_skills()[skill_id].name
+
+
+# ---- commands ------------------------------------------------------------
+
+
+def _need_creature(fn: Callable[[argparse.Namespace, dict], int]) -> Callable[[argparse.Namespace], int]:
+    """Wrap a handler that needs a hatched creature; it receives ``(args, st)``."""
+    def wrapper(args: argparse.Namespace) -> int:
+        st = state.load()
+        if st is None:
+            print(_NOT_HATCHED)
+            return 1
+        return fn(args, st)
+    return wrapper
+
+
+def status_data(st: dict, ledger: dict) -> dict:
+    sp = state.species_of(st)
+    xp = state.xp(st, ledger)
+    lvl = state.level_for_xp(xp)
+    nxt = state.next_unlock(st, ledger)
+    return {
+        "name": st["name"], "species": sp.id, "species_name": sp.name, "element": sp.element,
+        "trainer": st["handle"], "level": lvl, "xp": xp,
+        "xp_next": state.xp_for_level(lvl + 1) if lvl < state.MAX_LEVEL else None,
+        "stats": state.stats(st, ledger), "form": st.get("form", 0),
+        "record": st.get("record", {}), "unlocked": list(st["unlocked"]),
+        "skill_total": len(sp.skills), "loadout": [s.id for s in state.loadout(st)],
+        "next_unlock": nxt, "hatched": st["hatched"],
+        "counting_since": state.window_start(st).isoformat(),
+        "appearance": state.appearance(st),
+    }
+
+
+@_need_creature
+def cmd_status(args: argparse.Namespace, st: dict) -> int:
+    d = status_data(st, args.ledger)
+    if args.json:
+        print(json.dumps(d, indent=2, ensure_ascii=False))
+        return 0
+    lo, hi = state.xp_for_level(d["level"]), d["xp_next"]
+    pct = 100 if hi is None else int(100 * (d["xp"] - lo) / max(1, hi - lo))
+    s, rec = d["stats"], d["record"]
+    print(f"{emoji_for(d['element'])} {d['name']} the {d['species_name']}  (trainer {d['trainer']})")
+    print(f"Lv {d['level']}  {bar(pct)} {pct}% to Lv {d['level'] + 1}   XP {fmt_tokens(d['xp'])}")
+    print(f"HP {s['hp']}  ATK {s['atk']}  DEF {s['def']}  SPD {s['spd']}   form {d['form']:+d}")
+    print(f"Record {rec.get('wins', 0)}W-{rec.get('losses', 0)}L (streak {rec.get('streak', 0)})"
+          f"   Skills {len(d['unlocked'])}/{d['skill_total']} unlocked")
+    print("Loadout: " + ", ".join(_skill_name(i) for i in d["loadout"]))
+    nxt = d["next_unlock"]
+    if nxt:
+        print(f"Next unlock: {nxt['name']} - " + "; ".join(cond_text(c) for c in nxt["best"]))
+    print(f"Counting usage since {d['counting_since']} (hatched {d['hatched']}, "
+          f"{state.NEST_EGG_DAYS}-day nest egg)")
+    return 0
+
+
+def cmd_species(args: argparse.Namespace) -> int:
+    for sp in content.SPECIES.values():
+        b = sp.base
+        print(f"{emoji_for(sp.element)} {sp.id:<9} {sp.name} ({sp.element}) - {sp.blurb}")
+        print(f"   HP {b['hp']}  ATK {b['atk']}  DEF {b['def']}  SPD {b['spd']}")
+    print("\nHatch one with: promptlings hatch <species> --name <name>")
+    return 0
+
+
+def cmd_hatch(args: argparse.Namespace) -> int:
+    old = state.load()
+    if old is not None and not args.force:
+        print(f"You already have {old['name']} the {state.species_of(old).name}. "
+              "Use --force to start over (this releases it).")
+        return 1
+    try:
+        st = state.hatch(args.species.lower(), args.name)
+    except ValueError as e:
+        print(f"Can't hatch: {e}")
+        return 1
+    state.refresh_unlocks(st, args.ledger)
+    sp = state.species_of(st)
+    print(f"{emoji_for(sp.element)} The egg cracks... {st['name']} the {sp.name} hatched! "
+          f"It is Lv {state.level(st, args.ledger)} thanks to the "
+          f"{state.NEST_EGG_DAYS}-day nest egg of recent usage.")
+    print("Try: promptlings show · promptlings tree · promptlings customize --add tophat")
+    return 0
+
+
+@_need_creature
+def cmd_customize(args: argparse.Namespace, st: dict) -> int:
+    try:
+        state.customize(st, name=args.name, primary=args.primary, secondary=args.secondary,
+                        accent=args.accent, eyes_color=args.eyes_color, eyes=args.eyes,
+                        add=args.add or [], remove=args.remove or [], reset=args.reset)
+    except ValueError as e:
+        print(f"Can't customize: {e}")
+        return 1
+    look = state.appearance(st)
+    pal = look["palette"]
+    print(f"{st['name']}: primary {pal['primary']}, secondary {pal['secondary']}, "
+          f"accent {pal['accent']}, eyes {look['eyes']} {pal['eyes']}, "
+          f"accessories: {', '.join(look['accessories']) or 'none'}")
+    print(f"Accessories: {', '.join(content.ACCESSORIES)} · Eyes: {', '.join(content.EYE_STYLES)}")
+    return 0
+
+
+def _renderer(name: str) -> Optional[ModuleType]:
+    try:
+        return importlib.import_module(f"promptlings.render.{name}")
+    except ImportError:
+        print(f"(The {name} renderer isn't available in this install yet.)")
+        return None
+
+
+def _show_target(args: argparse.Namespace) -> Optional[tuple[dict, dict]]:
+    """(appearance, info) for either ``--species`` or the hatched creature."""
+    if args.species:
+        sp = content.SPECIES.get(args.species.lower())
+        if sp is None:
+            print(f"Unknown species {args.species!r}; see `promptlings species`.")
+            return None
+        look = {"species": sp.id, "palette": dict(sp.palette), "eyes": state.DEFAULT_EYES,
+                "accessories": [], "mutations": [], "badges": []}
+        info = {"name": sp.name, "species": sp.name, "level": 1, "element": sp.element,
+                "record": {"wins": 0, "losses": 0}, "skills": [s.name for s in sp.skills if not s.requires]}
+        return look, info
+    st = state.load()
+    if st is None:
+        print(_NOT_HATCHED)
+        return None
+    sp = state.species_of(st)
+    info = {"name": st["name"], "species": sp.name, "level": state.level(st, args.ledger),
+            "element": sp.element, "record": st.get("record", {}),
+            "skills": [s.name for s in state.loadout(st)]}
+    return state.appearance(st), info
+
+
+def _card_path(name: str, ext: str) -> Path:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "card"
+    return home() / "cards" / f"{slug}.{ext}"
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    target = _show_target(args)
+    if target is None:
+        return 1
+    look, info = target
+    fmt = args.format
+    if fmt == "auto":
+        fmt = "ansi" if sys.stdout.isatty() else "emoji"
+    mod = _renderer("svg" if fmt in ("svg", "html") else fmt)
+    if mod is None:
+        return 1
+    if fmt in ("ansi", "emoji"):
+        art = mod.render(look)
+        caption = f"{emoji_for(info['element'])} {info['name']} · Lv {info['level']} {info['species']}"
+        text = f"{art}\n{caption}"
+        if args.out:
+            Path(args.out).write_text(text + "\n", encoding="utf-8")
+            print(args.out)
+        else:
+            print(text)
+        return 0
+    svg = mod.card(look, info)
+    body = svg if fmt == "svg" else (
+        f"<!doctype html><html><head><meta charset='utf-8'><title>{info['name']}</title></head>"
+        f"<body style='margin:0;display:grid;place-items:center;min-height:100vh;background:#1b1d24'>"
+        f"{svg}</body></html>")
+    out = Path(args.out) if args.out else _card_path(info["name"], fmt)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(body, encoding="utf-8")
+    print(out)
+    return 0
+
+
+def _tree_lines(p: dict) -> list[str]:
+    if p["secret"] and not p["unlocked"]:
+        hints = sorted({cond_label(c["family"], c["metric"]) for c in p["best"]})
+        return [f"  ? ???  (hint: something about {' and '.join(hints)})"]
+    mark = "✔" if p["unlocked"] else "○"
+    tier = f"T{p['tier']}" if p["tier"] else "  "
+    mut = f"  (+ {p['mutation'].replace('_', ' ')})" if p["mutation"] else ""
+    lines = [f"  {mark} {p['name']:<16} {tier} {emoji_for(p['element'])} {p['kind']}{mut}"]
+    if p["unlocked"]:
+        return lines
+    if not p["prereqs_met"]:
+        lines.append("      needs " + " + ".join(_skill_name(i) for i in p["prereqs"]))
+    lines += [f"      {cond_text(c)}" for c in p["best"]]
+    if p["alternatives"] > 1:
+        others = p["alternatives"] - 1
+        lines.append(f"      (or {others} other path{'s' if others > 1 else ''})")
+    return lines
+
+
+@_need_creature
+def cmd_tree(args: argparse.Namespace, st: dict) -> int:
+    prog = state.progress(st, args.ledger)
+    if args.json:
+        print(json.dumps(prog, indent=2, ensure_ascii=False))
+        return 0
+    sp = state.species_of(st)
+    print(f"{emoji_for(sp.element)} {st['name']}'s skill tree ({sp.name})")
+    for branch, title in BRANCHES:
+        nodes = [p for p in prog if p["branch"] == branch]
+        if nodes:
+            print(f"\n{title.upper()}")
+            for p in nodes:
+                print("\n".join(_tree_lines(p)))
+    return 0
+
+
+def cmd_usage(args: argparse.Namespace) -> int:
+    since = date.today() - timedelta(days=args.days - 1) if args.days else None
+    tot = usage.totals(args.ledger, since)
+    if args.json:
+        print(json.dumps({"since": since.isoformat() if since else None, "models": tot}, indent=2))
+        return 0
+    scope = f"last {args.days} days" if args.days else "all time"
+    if not tot:
+        print(f"No token usage recorded ({scope}).")
+        return 0
+    print(f"Token usage ({scope})")
+    print(f"{'model':<28} {'input':>9} {'output':>9} {'cache rd':>9} {'msgs':>7}")
+    rows = sorted(tot.items(), key=lambda kv: kv[1]["output"], reverse=True)
+    sums = {k: sum(m[k] for m in tot.values()) for k in usage.METRICS}
+    for model, m in rows + [("TOTAL", sums)]:
+        print(f"{model:<28} {fmt_tokens(m['input']):>9} {fmt_tokens(m['output']):>9} "
+              f"{fmt_tokens(m['cache_read']):>9} {m['messages']:>7}")
+    return 0
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    s = args.ledger.get("last_scan", {})
+    print(f"Scanned {s.get('files', 0)} log files ({s.get('changed', 0)} changed) "
+          f"in {s.get('seconds', 0):.2f}s.")
+    return 0
+
+
+@_need_creature
+def cmd_loadout(args: argparse.Namespace, st: dict) -> int:
+    if args.ids or args.default:
+        try:
+            state.set_loadout(st, [] if args.default else args.ids)
+        except ValueError as e:
+            print(f"Can't set loadout: {e}")
+            return 1
+    current = state.loadout(st)
+    print("Loadout: " + ", ".join(f"{s.name} [{s.id.split('.', 1)[1]}]" for s in current))
+    actives = [s for s in state.unlocked_skills(st) if s.kind in state.ACTIVE_KINDS]
+    print("Unlocked actives:")
+    for s in actives:
+        mark = "*" if s in current else " "
+        print(f" {mark} {s.id.split('.', 1)[1]:<16} {emoji_for(s.element)} {s.kind:<6} "
+              f"pw {s.power:<3} acc {s.accuracy}")
+    print("Set with: promptlings loadout <id> [<id> ...] (max 4) · reset with --default")
+    return 0
+
+
+def cmd_statusline(args: argparse.Namespace) -> int:
+    print(hooks.status_line(state.load(), args.ledger))
+    return 0
+
+
+def cmd_hook(args: argparse.Namespace) -> int:
+    return hooks.session_start(args.format)
+
+
+# ---- parser --------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="promptlings",
+                                description="Pixel companions that grow with your token usage.")
+    sub = p.add_subparsers(dest="command", metavar="command")
+
+    s = sub.add_parser("status", help="level, stats and next unlock")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_status)
+
+    sub.add_parser("species", help="list the starters").set_defaults(func=cmd_species)
+
+    s = sub.add_parser("hatch", help="hatch a starter")
+    s.add_argument("species", choices=sorted(content.SPECIES), type=str.lower)
+    s.add_argument("--name", required=True)
+    s.add_argument("--force", action="store_true", help="replace an existing creature")
+    s.set_defaults(func=cmd_hatch)
+
+    s = sub.add_parser("customize", help="colors, eyes, accessories, name")
+    for flag in ("--name", "--primary", "--secondary", "--accent", "--eyes-color"):
+        s.add_argument(flag)
+    s.add_argument("--eyes", choices=content.EYE_STYLES)
+    s.add_argument("--add", action="append", metavar="ACCESSORY")
+    s.add_argument("--remove", action="append", metavar="ACCESSORY")
+    s.add_argument("--reset", action="store_true", help="back to the species defaults")
+    s.set_defaults(func=cmd_customize)
+
+    s = sub.add_parser("show", help="draw your creature")
+    s.add_argument("--species", help="preview a starter's default look instead")
+    s.add_argument("--format", choices=("auto", "ansi", "emoji", "svg", "html"), default="auto")
+    s.add_argument("--out", help="write to this file")
+    s.set_defaults(func=cmd_show)
+
+    s = sub.add_parser("tree", help="skill tree and unlock progress")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_tree)
+
+    s = sub.add_parser("usage", help="token usage per model")
+    s.add_argument("--days", type=int)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_usage)
+
+    sub.add_parser("scan", help="rescan Claude Code / Codex logs").set_defaults(func=cmd_scan)
+
+    s = sub.add_parser("loadout", help="show or set the battle loadout")
+    s.add_argument("ids", nargs="*")
+    s.add_argument("--default", action="store_true", help="use the automatic loadout")
+    s.set_defaults(func=cmd_loadout)
+
+    sub.add_parser("statusline", help="one-line status for a statusLine").set_defaults(func=cmd_statusline)
+
+    s = sub.add_parser("hook", help="integration hooks")
+    s.add_argument("event", choices=("session-start",))
+    s.add_argument("--format", choices=("json", "text"), default="json")
+    s.set_defaults(func=cmd_hook, skip_scan=True)
+
+    try:
+        from promptlings import cli_arena
+    except ImportError:
+        cli_arena = None
+    if cli_arena is not None:
+        cli_arena.register(sub)
+    return p
+
+
+def _scan_and_unlock() -> dict:
+    """Fold in new usage and announce fresh unlocks on stderr (keeps --json clean)."""
+    ledger = usage.scan()
+    st = state.load()
+    if st is not None:
+        for line in hooks.unlock_news(st, state.refresh_unlocks(st, ledger)):
+            print(line, file=sys.stderr)
+    return ledger
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        parser.print_help()
+        return 0
+    if getattr(args, "skip_scan", False):
+        return args.func(args)
+    args.ledger = _scan_and_unlock()
+    return int(args.func(args) or 0)
+
