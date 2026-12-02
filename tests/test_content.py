@@ -50,7 +50,7 @@ class ContentTest(unittest.TestCase):
 
     def test_fire_vs_stone_is_hopeless(self):
         self.assertEqual(elements.effectiveness("ember", "stone"), 0.25)
-        self.assertEqual(elements.effectiveness("tide", "ember"), 2.0)
+        self.assertEqual(elements.effectiveness("tide", "ember"), elements.SUPER)
         self.assertEqual(elements.effectiveness("glitch", "stone"), 1.25)
 
     def test_model_families(self):

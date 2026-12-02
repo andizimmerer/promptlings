@@ -176,8 +176,11 @@ class PublicCardTest(StateTestCase):
         lvl = state.level(self.st, ledger)
         lo, hi = map(int, card["level_band"].split("-"))
         self.assertTrue(lo <= lvl <= hi)
-        rumors = {state.public_card(self.st, ledger)["power_rumor"] for _ in range(20)}
-        self.assertGreater(len(rumors), 1)
+        # Stable within a day, so coworkers can't average repeated syncs away.
+        rumors = {state.public_card(self.st, ledger)["power_rumor"] for _ in range(5)}
+        self.assertEqual(len(rumors), 1)
+        other = dict(self.st, rumor_secret="another-secret")
+        self.assertNotIn("rumor_secret", state.public_card(other, ledger))
 
 
 if __name__ == "__main__":

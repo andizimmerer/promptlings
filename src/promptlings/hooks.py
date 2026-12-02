@@ -85,7 +85,7 @@ def _messages() -> Optional[tuple[str, str]]:
         return _hatch_hint()
     news = unlock_news(st, state.refresh_unlocks(st, ledger))
     pending = pending_summary()
-    user_bits = news + ([f"⚔️ {pending}"] if pending else [])
+    user_bits = news + ([pending] if pending else [])
     return " · ".join(user_bits), _agent_context(st, ledger, news, pending)
 
 

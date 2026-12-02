@@ -167,7 +167,7 @@ EMBERKIT = Species(
 PEBBLOP = Species(
     "pebblop", "Pebblop", "stone",
     "A round armadillo of river stones. Slow to anger, impossible to move.",
-    {"hp": 95, "atk": 70, "def": 95, "spd": 40},
+    {"hp": 90, "atk": 70, "def": 85, "spd": 40},
     {"primary": "#8a8f98", "secondary": "#c9c2b3", "accent": "#5fb3a1", "eyes": "#1d1f24"},
     tuple(_starter("pebblop", "Pebble Toss", "stone", 50, "Flicks a pebble with surprising aim.") + _tree("pebblop", [
         ("rockslide", "Rockslide", "stone", "attack", 75, 90, {"stun": {"chance": 15}}, 1, "power", [], power(1), None,
@@ -240,16 +240,16 @@ MOSSNAP = Species(
          "Photosynthesis, weaponized."),
         ("leaf_cape", "Leaf Cape", "bloom", "buff", 0, 100, {"stat": {"stat": "def", "stages": 2, "target": "self", "turns": 3}}, 1, "endurance", [], endurance(1), "leaf_cape",
          "Drapes itself in a cloak of leaves."),
-        ("photosynthesis", "Photosynthesis", "bloom", "heal", 0, 100, {"heal": {"pct": 35}}, 2, "endurance", ["leaf_cape"], endurance(2), None,
+        ("photosynthesis", "Photosynthesis", "bloom", "heal", 0, 100, {"heal": {"pct": 30}}, 2, "endurance", ["leaf_cape"], endurance(2), None,
          "A quick sunbath. Much better."),
-        ("deep_roots", "Deep Roots", "bloom", "passive", 0, 100, {"regen": {"pct": 4}}, 3, "endurance", ["photosynthesis"], endurance(3), None,
+        ("deep_roots", "Deep Roots", "bloom", "passive", 0, 100, {"regen": {"pct": 3}}, 3, "endurance", ["photosynthesis"], endurance(3), None,
          "Draws strength from the soil every turn."),
         ("tangle", "Tangle", "bloom", "attack", 40, 100, {"root": {"chance": 60, "turns": 2}}, 1, "mastery", [], mastery(1), None,
          "Vines wrap around the foe's legs."),
         ("spore_cloud", "Spore Cloud", "bloom", "attack", 35, 90, {"stun": {"chance": 40}}, 2, "mastery", ["tangle"], mastery(2), None,
          "A sleepy puff of pollen."),
-        ("flower_crown", "Flower Crown", "bloom", "passive", 0, 100, {"resist": {"element": "gale"}}, 3, "mastery", ["spore_cloud"], mastery(3), "flower_crown",
-         "Blooms a crown of flowers. Wind can't shake them loose."),
+        ("flower_crown", "Flower Crown", "bloom", "passive", 0, 100, {"thorns": {"pct": 8}}, 3, "mastery", ["spore_cloud"], mastery(3), "flower_crown",
+         "Blooms a crown of thorny roses. Look, don't touch."),
         ("world_tree", "World Tree", "bloom", "attack", 130, 90, {"drain": {"ratio": 0.4}}, 4, "capstone", ["solar_beam", "deep_roots"], capstone(), "tree_shell",
          "A whole ancient tree grows from its shell."),
         ("garbage_collect", "Garbage Collect", "glitch", "heal", 0, 100, {"heal": {"pct": 50}}, 5, "secret", [], [[("any", "active_days", 40)]], "glitch_aura",
@@ -260,7 +260,7 @@ MOSSNAP = Species(
 SPARKOWL = Species(
     "sparkowl", "Sparkowl", "volt",
     "A static-charged owlet. Its feathers crackle whenever a build finishes.",
-    {"hp": 65, "atk": 85, "def": 55, "spd": 95},
+    {"hp": 70, "atk": 92, "def": 58, "spd": 95},
     {"primary": "#f5c518", "secondary": "#3b3f58", "accent": "#7fe7ff", "eyes": "#111111"},
     tuple(_starter("sparkowl", "Static Peck", "volt", 50, "Zap. Ow.") + _tree("sparkowl", [
         ("thunder_dive", "Thunder Dive", "volt", "attack", 75, 90, {"stun": {"chance": 20}}, 1, "power", [], power(1), None,
@@ -291,7 +291,7 @@ SPARKOWL = Species(
 GUSTAIL = Species(
     "gustail", "Gustail", "gale",
     "A ferret riding a cloud of its own tail. Gone before you hit enter.",
-    {"hp": 70, "atk": 75, "def": 55, "spd": 100},
+    {"hp": 75, "atk": 85, "def": 60, "spd": 100},
     {"primary": "#b8a6e8", "secondary": "#ffffff", "accent": "#6fd3c2", "eyes": "#241d3a"},
     tuple(_starter("gustail", "Gust", "gale", 50, "A rude little breeze.") + _tree("gustail", [
         ("air_slash", "Air Slash", "gale", "attack", 70, 95, {"crit": {"bonus": 15}}, 1, "power", [], power(1), None,
@@ -348,6 +348,12 @@ NAMED_COLORS = {
     "silver": "#b8bec7", "gray": "#808890", "grey": "#808890", "black": "#202020",
     "mint": "#9de8c4", "lavender": "#c9b6f2", "peach": "#ffc4a3", "crimson": "#b3122e",
 }
+
+
+def stats_for(base: dict, level: int, form: int = 0) -> dict:
+    """Battle stats: base x level growth x form; HP additionally x2.5."""
+    mult = (1 + 0.04 * (level - 1)) * (1 + 0.02 * form)
+    return {k: round(v * mult * (2.5 if k == "hp" else 1)) for k, v in base.items()}
 
 
 def all_skills() -> dict[str, Skill]:

@@ -2,7 +2,7 @@
 
 ## Runtime
 - Python ≥ 3.9, standard library only for the core. Pillow is optional (GIF export only).
-- One shared state dir (`$PROMPTLINGS_HOME`, default `~/.promptlings/`) holds `state.json` (creature), `ledger.json` (usage), `config.json` (arena) and `battles/`, so Claude Code and Codex share the same creature.
+- One shared state dir (`$PROMPTLINGS_HOME`, default `~/.promptlings/`) holds `state.json` (creature), `ledger.json` (usage), `arena.json` (arena) and `battles/`, so Claude Code and Codex share the same creature.
 - `bin/promptlings` is a shell shim that runs `python3 -m promptlings` with `src/` on `PYTHONPATH`.
 
 ## Token usage scanning
@@ -16,13 +16,13 @@
 
 ## Elements (type chart)
 ember, tide, bloom, stone, volt, gale, plus the rare *glitch* element (×1.25 against everything).
-Super effective ×2, resisted ×0.5, hopeless ×0.25 (for example, ember vs stone: "Fire Breath barely warms its granite hide").
+Super effective ×1.6, resisted ×0.6, hopeless ×0.25 (for example, ember vs stone: "Fire Breath barely warms its granite hide").
 - ember > bloom, gale; weak to tide, stone
 - tide > ember, stone; weak to bloom, volt
 - bloom > tide, stone; weak to ember, gale
 - stone > ember, volt; weak to tide, bloom
 - volt > tide, gale; ×0.25 against stone (grounded)
-- gale > bloom; weak to stone, volt
+- gale > bloom, tide; weak to stone, volt
 
 ## Starters (original designs, 24×24 pixel sprites)
 Emberkit (ember fox cub), Pebblop (stone armadillo), Drizzlet (tide axolotl), Mossnap (bloom turtle),

@@ -12,10 +12,12 @@ Only usage from ``window_start(st)`` onward counts: the hatch date minus a
 from __future__ import annotations
 
 import getpass
+import hashlib
 import json
 import os
 import random
 import re
+import secrets
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional, Sequence
@@ -258,13 +260,8 @@ def level(st: dict, ledger: dict) -> int:
     return level_for_xp(xp(st, ledger))
 
 
-def stats_for(base: dict, lvl: int, form: int) -> dict:
-    mult = (1 + 0.04 * (lvl - 1)) * (1 + 0.02 * form)
-    return {k: round(v * mult * (2.5 if k == "hp" else 1)) for k, v in base.items()}
-
-
 def stats(st: dict, ledger: dict) -> dict:
-    return stats_for(species_of(st).base, level(st, ledger), st.get("form", 0))
+    return content.stats_for(species_of(st).base, level(st, ledger), st.get("form", 0))
 
 
 # ---- appearance ----------------------------------------------------------
@@ -382,10 +379,23 @@ def level_band(lvl: int, width: int = 5) -> str:
     return f"{max(1, lo)}-{lo + width - 1}"
 
 
+def _rumor_factor(st: dict) -> float:
+    """A 0.8-1.2 fudge factor that changes daily, so repeated syncs can't be averaged.
+
+    Seeded by a private per-creature secret, so coworkers can't recompute it.
+    """
+    if "rumor_secret" not in st:
+        st["rumor_secret"] = secrets.token_hex(16)
+        save(st)
+    secret = st["rumor_secret"]
+    seed = hashlib.sha256(f"{secret}:{date.today().isoformat()}".encode()).hexdigest()
+    return random.Random(seed).uniform(0.8, 1.2)
+
+
 def public_card(st: dict, ledger: dict) -> dict:
     """Fuzzy arena card: enough to tempt a challenger, never exact stats or skills."""
     sp = species_of(st)
-    rumor = sum(stats(st, ledger).values()) * random.SystemRandom().uniform(0.8, 1.2)
+    rumor = sum(stats(st, ledger).values()) * _rumor_factor(st)
     rec = st.get("record", {})
     return {
         "trainer": st["handle"], "name": st["name"], "species": sp.id,

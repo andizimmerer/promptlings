@@ -1,6 +1,6 @@
 """Element type chart.
 
-Multipliers: 2.0 super effective, 0.5 resisted, 0.25 hopeless, 1.0 otherwise.
+Multipliers: 1.6 super effective, 0.6 resisted, 0.25 hopeless, 1.0 otherwise.
 The rare *glitch* element hits everything for x1.25 and takes x1.0 from everything.
 """
 
@@ -13,15 +13,16 @@ ELEMENT_EMOJI = {
     "volt": "⚡", "gale": "🌪️", "glitch": "👾", "neutral": "⭐",
 }
 
+SUPER, RESIST, HOPELESS = 1.6, 0.6, 0.25
+
 # _CHART[attacker][defender] = multiplier (missing entries are 1.0)
 _CHART: dict[str, dict[str, float]] = {
-    "ember": {"bloom": 2.0, "gale": 2.0, "tide": 0.5, "stone": 0.25, "ember": 0.5},
-    "tide": {"ember": 2.0, "stone": 2.0, "bloom": 0.5, "tide": 0.5},
-    "bloom": {"tide": 2.0, "stone": 2.0, "ember": 0.5, "gale": 0.5, "bloom": 0.5},
-    "stone": {"ember": 2.0, "volt": 2.0, "gale": 2.0, "tide": 0.5, "bloom": 0.5},
-    "volt": {"tide": 2.0, "gale": 2.0, "stone": 0.25, "bloom": 0.5, "volt": 0.5},
-    "gale": {"bloom": 2.0, "ember": 1.0, "stone": 0.5, "volt": 0.5},
-    "neutral": {"stone": 0.5},
+    "ember": {"bloom": SUPER, "gale": SUPER, "tide": RESIST, "stone": HOPELESS, "ember": RESIST},
+    "tide": {"ember": SUPER, "stone": SUPER, "bloom": RESIST, "tide": RESIST},
+    "bloom": {"tide": SUPER, "stone": SUPER, "ember": RESIST, "gale": RESIST, "bloom": RESIST},
+    "stone": {"ember": SUPER, "volt": SUPER, "tide": RESIST, "bloom": RESIST},
+    "volt": {"tide": SUPER, "gale": SUPER, "stone": HOPELESS, "volt": RESIST},
+    "gale": {"bloom": SUPER, "tide": SUPER, "stone": RESIST, "volt": RESIST},
 }
 
 # Short flavor lines used in battle commentary, keyed by (attacker, defender).
@@ -36,13 +37,13 @@ MATCHUP_FLAVOR = {
     ("bloom", "stone"): "cracks the rock with roots",
     ("bloom", "ember"): "withers in the heat",
     ("stone", "volt"): "grounds the current",
-    ("stone", "gale"): "can't be blown away",
     ("stone", "ember"): "smothers the fire",
     ("volt", "stone"): "is grounded harmlessly",
     ("volt", "tide"): "electrifies the water",
     ("volt", "gale"): "rides the storm clouds",
     ("gale", "bloom"): "strips the leaves bare",
     ("gale", "stone"): "breaks against the boulder",
+    ("gale", "tide"): "whips the water into spray",
 }
 
 
@@ -53,7 +54,7 @@ def effectiveness(attack: str, defend: str) -> float:
 
 
 def describe(mult: float) -> str:
-    if mult >= 2.0:
+    if mult >= SUPER:
         return "super effective"
     if mult > 1.0:
         return "glitchy-effective"
