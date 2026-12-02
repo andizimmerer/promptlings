@@ -98,24 +98,23 @@ def allow_onboarding() -> None:
 
 
 EGG = [
-    "            _.-~~~~-._",
-    "          .'    *     '.",
-    "         /   *      *   \\",
-    "        |       *        |",
-    "        |\\/\\/\\/\\/\\/\\/\\/\\/|",
-    "        |   *       *    |",
-    "         \\      *       /",
-    "          '.         .'",
-    "            '-.____.-'",
+    "      .-~~~-.",
+    "    .'  o    '.",
+    "   /   .   o   \\",
+    "  ;  o    .     ;",
+    "  |    .    o   |",
+    "  |/\\/\\/\\/\\/\\/\\/|",
+    "  ;   o   .   o ;",
+    "   \\   .   o   /",
+    "    '.  o   .'",
+    "      '-...-'",
 ]
 
 
-def egg_banner(title: str, lines: list[str]) -> str:
-    """The big hatching notice: an ASCII egg with the text beside it."""
+def egg_banner(title: list[str], lines: list[str]) -> str:
+    """The hatching notice: a cracked, speckled ASCII egg with short text beside it (~45 columns)."""
     width = max(len(a) for a in EGG)
-    text = [title, "=" * len(title), ""] + lines
-    top = max(0, (len(EGG) - len(text)) // 2)
-    text = [""] * top + text
+    text = title + ["~" * max(len(t) for t in title), ""] + lines
     rows = max(len(EGG), len(text))
     art = EGG + [""] * (rows - len(EGG))
     text += [""] * (rows - len(text))
@@ -143,21 +142,17 @@ def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple
              "user's original request.")
     if resume is not None:
         sp = state.species_of(resume)
-        banner = egg_banner(f"{resume['name'].upper()} IS STILL HALF IN ITS SHELL!", [
-            f"Your {sp.name} hatched, but its look isn't final yet.",
-            "",
-            ">>> Send any message (try: hatch!) to finish setting it up. <<<",
+        banner = egg_banner([f"{resume['name'].upper()} IS STILL", "HALF IN ITS SHELL!"], [
+            "Its look isn't final yet.", "",
+            "Send any message", "(try: hatch!) to finish", "setting it up.",
         ])
         return (banner,
                 f"PROMPTLINGS ONBOARDING (unfinished): {resume['name']} the {sp.name} has hatched but its "
                 "look isn't final yet. Continue at step 4. " + steps)
-    banner = egg_banner("A PROMPTLING EGG IS ABOUT TO HATCH!", [
-        "Something is wiggling inside...",
-        "",
-        ">>> Send any message (try: hatch!) and your agent will help",
-        ">>> you pick a starter, name it and design its look.",
-        "",
-        "Not interested right now? Just say 'not now'.",
+    banner = egg_banner(["A PROMPTLING EGG", "IS ABOUT TO HATCH!"], [
+        "Something is wiggling...", "",
+        "Send any message", "(try: hatch!) to meet", "your new companion.", "",
+        "Not now? Say 'not now'.",
     ])
     return (banner, "PROMPTLINGS ONBOARDING (first run): " + steps +
             " The user was shown a banner telling them to send any message (e.g. 'hatch!') to start; "

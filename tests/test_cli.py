@@ -89,8 +89,9 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         payload = json.loads(out)
         banner = payload["systemMessage"]
-        self.assertIn("EGG IS ABOUT TO HATCH", banner)
+        self.assertIn("IS ABOUT TO HATCH", banner)
         self.assertIn("Send any message", banner)
+        self.assertLessEqual(max(len(line) for line in banner.splitlines()), 48)
         self.assertIn("\\/\\/", banner)  # the cracked ASCII egg
         self.assertGreater(len(banner.splitlines()), 8)
         ctx = payload["hookSpecificOutput"]["additionalContext"]
