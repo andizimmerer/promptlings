@@ -17,8 +17,12 @@ Tests use `unittest`, so `python3 -m unittest discover -s tests` must pass. Test
 {"species": "emberkit",
  "palette": {"primary": "#hex", "secondary": "#hex", "accent": "#hex", "eyes": "#hex"},
  "eyes": "round", "accessories": ["tophat", "scarf"],
- "mutations": ["spiky_tail"], "badges": ["champion_crown"]}
+ "mutations": ["spiky_tail"], "badges": ["champion_crown"],
+ "description": "free text, max 280 chars",
+ "paint": {"x,y": "#rrggbb" | null}}
 ```
+- `paint` is a pixel overlay on the 32×32 canvas, applied after accessories and before badges. `null` erases a pixel. At most 256 entries.
+- Appearances from coworkers are untrusted. Renderers ignore malformed data and never raise.
 
 ## Battle snapshot (`battle.snapshot` is built by `state`; the engine consumes it)
 ```json
@@ -40,7 +44,7 @@ It returns:
  "events": [ {"round": 1, "type": "intro|move|status|faint|end", "actor": "a"|"b"|null,
               "target": "a"|"b"|null, "skill": "id"|null, "skill_name": str|null,
               "element": str|null, "kind": str|null, "hit": bool, "damage": int, "heal": int,
-              "effectiveness": float, "crit": bool, "status": str|null,
+              "effectiveness": float, "crit": bool, "status": str|null,   // comma-separated effects that actually landed
               "hp": {"a": int, "b": int}, "shield": {"a": int, "b": int}, "text": "commentary"} ]}
 ```
 - Effects are documented in `content.py`. A `first_strike` key inside an *attack's* effect means it is a priority move.
@@ -49,7 +53,7 @@ It returns:
 ## Rendering (`promptlings/sprites.py`, `promptlings/render/`)
 - `sprites.compose(appearance) -> list[list[str|None]]` returns a square grid of hex colors (or `None` for transparent). Use a 32×32 canvas so mutations and accessories fit.
 - `render.ansi.render(appearance) -> str` produces truecolor half-blocks.
-- `render.emoji.render(appearance) -> str` produces colored emoji squares, nearest-color quantized and downsampled to ≤16 wide, for agent chat.
+- `render.grid.render(appearance) -> str` draws a coordinate grid with a color legend, for agents designing paint. `render.emoji.render(appearance) -> str` produces colored emoji squares, nearest-color quantized and downsampled to ≤16 wide, for agent chat.
 - `render.svg.card(appearance, info: dict) -> str` produces a standalone SVG creature card. `info` contains name, species name, level, element, record, skills.
 - `render.replay.html(battle: dict) -> str` produces a self-contained animated HTML battle replay with a canvas, per-element particle effects, HP bars, damage numbers, commentary, a winner screen, and a "Download video" button (MediaRecorder to .webm).
 - `render.gif.write(battle, path)` raises `RuntimeError` if Pillow is missing.

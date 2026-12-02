@@ -13,7 +13,7 @@ class InterpretTest(unittest.TestCase):
         self.assertEqual(r.colors, {"primary": "purple"})
         self.assertEqual(r.eyes, "sleepy")
         self.assertEqual(r.accessories, ["tophat"])
-        self.assertEqual(r.leftover, "fox")
+        self.assertEqual(r.leftover, "")
 
     def test_body_parts_get_their_colors(self):
         r = describe.interpret("mint body, pink belly, gold details, red eyes")
@@ -24,6 +24,12 @@ class InterpretTest(unittest.TestCase):
         self.assertIn("scar", r.leftover)
         self.assertIn("freckles", r.leftover)
         self.assertEqual(r.colors["primary"], "black")
+
+    def test_detail_colors_stay_with_the_detail(self):
+        r = describe.interpret("lavender body with a red lightning scar and a scarf")
+        self.assertEqual(r.colors, {"primary": "lavender"})
+        self.assertIn("red lightning scar", r.leftover)
+        self.assertEqual(r.accessories, ["scarf"])
 
     def test_one_accessory_per_slot(self):
         r = describe.interpret("glasses and sunglasses")

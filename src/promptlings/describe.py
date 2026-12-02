@@ -31,7 +31,9 @@ EYE_WORDS = {
 }
 # body-part words -> palette slot
 PART_WORDS = {
-    "primary": ("body", "fur", "skin", "shell", "scales", "feathers", "coat", "main"),
+    "primary": ("body", "fur", "skin", "shell", "scales", "feathers", "coat", "main", "one",
+                "fox", "armadillo", "axolotl", "turtle", "owl", "owlet", "ferret", "creature", "guy",
+                "buddy", "pet", "critter", "fella"),
     "secondary": ("belly", "tummy", "chest", "spots", "stripes", "markings", "underside", "face"),
     "accent": ("accent", "accents", "details", "tail", "ears", "cheeks", "tips", "crest", "fins", "gills"),
     "eyes": ("eye", "eyes"),
@@ -80,6 +82,8 @@ def interpret(text: str) -> Interpretation:
     for m in list(re.finditer(rf"\b({_COLOR_RE})\b(?:[\s-]+(\w+))?", rest, re.I)):
         color, after = m.group(1).lower(), (m.group(2) or "").lower()
         before = rest[:m.start()].split()[-1:] or [""]
+        if after and after not in _PART_OF and after not in _FILLER:
+            continue  # "red lightning scar": the color belongs to a detail, leave it for painting
         consumed = m.group(0) if after in _PART_OF else m.group(1)
         slot = _PART_OF.get(after) or _PART_OF.get(before[0].lower())
         if slot and slot not in res.colors:

@@ -24,7 +24,7 @@ Super effective ×1.6, resisted ×0.6, hopeless ×0.25 (for example, ember vs st
 - volt > tide, gale; ×0.25 against stone (grounded)
 - gale > bloom, tide; weak to stone, volt
 
-## Starters (original designs, 24×24 pixel sprites)
+## Starters (original designs, 32×32 pixel sprites)
 Emberkit (ember fox cub), Pebblop (stone armadillo), Drizzlet (tide axolotl), Mossnap (bloom turtle),
 Sparkowl (volt owl), Gustail (gale ferret with a cloud tail).
 Customization: name, primary/secondary/accent/eye colors, accessories (top hat, crown, beanie, wizard hat, glasses, scarf, bow tie).

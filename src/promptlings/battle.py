@@ -426,7 +426,7 @@ class _Battle:
         if "drain" in eff_d and dealt:
             heal = min(me.max_hp - me.hp, round(dealt * eff_d["drain"]["ratio"]))
             me.hp += heal
-        applied = self.apply_effects(me, foe, eff_d) if foe.alive else []
+        applied, landed = self.apply_effects(me, foe, eff_d) if foe.alive else ([], [])
         rally = self.rally(foe) if foe.alive else None
 
         parts = [self.hit_line(me, foe, skill, eff, dealt, hits)]
@@ -443,7 +443,7 @@ class _Battle:
             parts.append(rally)
         self.emit("move", " ".join(parts) + roast, me.side, foe.side, skill, hit=True, damage=lost,
                   heal=heal, effectiveness=eff, crit=crit,
-                  status=",".join(k for k in ("burn", "soak", "root", "stun", "stat") if k in eff_d) or None)
+                  status=",".join(landed) or None)
         if self.check_faint(foe):
             return
         self.backlash(me, foe, eff_d, dealt)
@@ -474,23 +474,29 @@ class _Battle:
             line += f" Reality flickers — {desc} ({fmt['m']})."
         return line
 
-    def apply_effects(self, me: _Fighter, foe: _Fighter, eff: dict) -> list[str]:
-        out = []
+    def apply_effects(self, me: _Fighter, foe: _Fighter, eff: dict) -> tuple[list[str], list[str]]:
+        """(commentary lines, effect keys that actually landed)."""
+        out, landed = [], []
         if "burn" in eff and foe.element != "ember" and self.roll(eff["burn"]["chance"]):
             foe.statuses["burn"] = max(foe.statuses.get("burn", 0), eff["burn"]["turns"])
             out.append(self.pick(["{t} catches fire!", "{t} is burning!", "Smoke rises from {t}."], t=foe.name))
+            landed.append("burn")
         if "soak" in eff and self.roll(eff["soak"]["chance"]):
             foe.statuses["soak"] = max(foe.statuses.get("soak", 0), eff["soak"]["turns"])
             out.append(self.pick(["{t} is soaked and slows down.", "{t} is dripping wet. Sluggish!"], t=foe.name))
+            landed.append("soak")
         if "root" in eff and self.roll(eff["root"]["chance"]):
             foe.statuses["root"] = max(foe.statuses.get("root", 0), eff["root"]["turns"])
             out.append(self.pick(["{t} is rooted to the spot!", "{t} is tangled up!"], t=foe.name))
+            landed.append("root")
         if "stun" in eff and not foe.stun_immune and self.roll(eff["stun"]["chance"]):
             foe.stunned = True
             out.append(self.pick(["{t} is stunned!", "{t} is seeing stars!"], t=foe.name))
+            landed.append("stun")
         if "stat" in eff:
             out.append(self.apply_stat(me, foe, eff["stat"]))
-        return out
+            landed.append("stat")
+        return out, landed
 
     def rally(self, f: _Fighter) -> Optional[str]:
         """Underdog rally: the first time a creature drops low it may surge back (+2 ATK, +1 SPD)."""
