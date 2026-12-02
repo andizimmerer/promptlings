@@ -6,7 +6,8 @@ and hooks. This script:
 
 * links each skill into ``~/.agents/skills/``,
 * links the launcher to ``~/.local/bin/promptlings``,
-* registers a SessionStart hook in ``$CODEX_HOME/hooks.json``.
+* registers SessionStart and UserPromptSubmit hooks in ``$CODEX_HOME/hooks.json``
+  (usage scanning, background arena sync, challenge prompts).
 
 Run it again to repair the install, or with ``--uninstall`` to remove everything.
 Codex asks you to trust new hooks once (``/hooks`` in the CLI).
@@ -65,8 +66,14 @@ def _write_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
+EVENTS = {
+    "SessionStart": ("session-start", {"matcher": "startup|resume"}, "Waking up your Promptling", 10),
+    "UserPromptSubmit": ("prompt-submit", {}, None, 5),
+}
+
+
 def _is_ours(command: str) -> bool:
-    return "promptlings" in command and "hook session-start" in command
+    return "promptlings" in command and " hook " in command
 
 
 def _without_ours(groups: list) -> list:
@@ -78,33 +85,32 @@ def _without_ours(groups: list) -> list:
     return kept
 
 
-def set_hook(install: bool) -> None:
+def set_hooks(install: bool) -> None:
+    """Add (or remove) our SessionStart and UserPromptSubmit hooks, keeping everyone else's."""
     path = codex_home() / "hooks.json"
     data = _load_hooks(path)
     events = data.setdefault("hooks", {})
-    groups = _without_ours(events.get("SessionStart", []))
-    if install:
-        groups.append({
-            "matcher": "startup|resume",
-            "hooks": [{
-                "type": "command",
-                "command": f'"{ROOT / "bin" / "promptlings"}" hook session-start --format text',
-                "statusMessage": "Waking up your Promptling",
-                "timeout": 10,
-            }],
-        })
-    if groups:
-        events["SessionStart"] = groups
-    else:
-        events.pop("SessionStart", None)
+    for event, (arg, extra, status, timeout) in EVENTS.items():
+        groups = _without_ours(events.get(event, []))
+        if install:
+            handler = {"type": "command",
+                       "command": f'"{ROOT / "bin" / "promptlings"}" hook {arg} --format text',
+                       "timeout": timeout}
+            if status:
+                handler["statusMessage"] = status
+            groups.append({**extra, "hooks": [handler]})
+        if groups:
+            events[event] = groups
+        else:
+            events.pop(event, None)
     _write_json(path, data)
-    print(f"{'registered' if install else 'removed'} SessionStart hook in {path}")
+    print(f"{'registered' if install else 'removed'} hooks in {path}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--uninstall", action="store_true")
-    parser.add_argument("--no-hook", action="store_true", help="skip the SessionStart hook")
+    parser.add_argument("--no-hook", action="store_true", help="skip the hooks (no auto-sync or popups)")
     args = parser.parse_args()
 
     skills = sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists())
@@ -114,7 +120,7 @@ def main() -> int:
     launcher = ROOT / "bin" / "promptlings"
     (_unlink if args.uninstall else _link)(launcher, bin_link())
     if args.uninstall or not args.no_hook:
-        set_hook(install=not args.uninstall)
+        set_hooks(install=not args.uninstall)
     if not args.uninstall:
         print("\nDone. Restart Codex, run /hooks once to trust the hook, then ask: \"show my promptling\".")
     return 0

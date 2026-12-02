@@ -106,6 +106,7 @@ class Config:
     transport: str  # "git" | "dir"
     location: str  # repo URL or folder path
     handle: str
+    sync_interval: int = 300  # seconds between automatic background syncs
 
     @staticmethod
     def path() -> Path:
@@ -119,11 +120,14 @@ class Config:
         location = data.get("url") if data["transport"] == "git" else data.get("path")
         if not location or not HANDLE_RE.match(str(data.get("handle", ""))):
             return None
-        return cls(data["transport"], str(location), data["handle"])
+        every = data.get("sync_interval", 300)
+        every = every if isinstance(every, int) and every >= 30 else 300
+        return cls(data["transport"], str(location), data["handle"], every)
 
     def save(self) -> None:
         key = "url" if self.transport == "git" else "path"
-        _write_json(self.path(), {"transport": self.transport, key: self.location, "handle": self.handle})
+        _write_json(self.path(), {"transport": self.transport, key: self.location,
+                                  "handle": self.handle, "sync_interval": self.sync_interval})
 
 
 # ---- transports ----------------------------------------------------------

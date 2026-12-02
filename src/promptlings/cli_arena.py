@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
-from promptlings import arena, battle, content, elements, paths, state, usage
+from promptlings import arena, autosync, battle, content, elements, paths, state, usage
 from promptlings.arena import Arena, ArenaError, Config, clean_text
 
 WILD_ID_RE = re.compile(r"^wild-[0-9a-f]{8}$")
@@ -68,7 +68,7 @@ def _species_name(card: dict) -> str:
     return sp.name if sp else clean_text(card.get("species") or "?", 20)
 
 
-def _card_line(card: dict) -> dict:
+def card_line(card: dict) -> dict:
     rec = card.get("record") if isinstance(card.get("record"), dict) else {}
     el = str(card.get("element", ""))
     app = card.get("appearance") if isinstance(card.get("appearance"), dict) else {}
@@ -118,17 +118,18 @@ def _report(st: dict, ch: arena.Challenge, handle: str) -> str:
 
 def cmd_setup(args: argparse.Namespace) -> int:
     handle = arena.validate_handle(args.handle or _default_handle())
+    every = max(30, args.sync_interval)
     if args.git:
-        cfg = Config("git", args.git, handle)
+        cfg = Config("git", args.git, handle, every)
     else:
         folder = Path(args.dir).expanduser().resolve()
         for d in arena.DIRS:
             (folder / d).mkdir(parents=True, exist_ok=True)
-        cfg = Config("dir", str(folder), handle)
+        cfg = Config("dir", str(folder), handle, every)
     arena.open_transport(cfg).pull()
     cfg.save()
-    print(f"Arena ready ({cfg.transport}: {cfg.location}) as '{handle}'. "
-          "Run `promptlings arena sync` to publish your card.")
+    print(f"Arena ready ({cfg.transport}: {cfg.location}) as '{handle}'. It syncs automatically in "
+          f"the background (every {every // 60} min while you work); `promptlings arena sync` forces one now.")
     return 0
 
 
@@ -141,8 +142,17 @@ def _default_handle() -> str:
 def cmd_sync(args: argparse.Namespace) -> int:
     cfg, ar = _open_arena()
     st, _, card = _me(args, cfg.handle)
-    done = ar.sync(card)
+    try:
+        with autosync.lock():
+            done = ar.sync(card)
+    except autosync.Busy:
+        if not args.background:
+            print("Another sync is running right now; try again in a moment.")
+        return 0
     news = [_report(st, ch, cfg.handle) for ch in done]
+    if args.background:  # announced by the next hook run instead
+        autosync.push_news(news)
+        return 0
     waiting = [c for c in ar.mine() if c.status == "pending" and c.defender == cfg.handle]
     print("\n".join(news) if news else "Synced. No new results.")
     if waiting:
@@ -159,7 +169,7 @@ def cmd_list(args: argparse.Namespace) -> int:
         return 0
     rows = [["handle", "creature", "species", "level", "W-L", "power", "mutations"]]
     for handle, card in cards.items():
-        c = _card_line(card)
+        c = card_line(card)
         mark = " (you)" if handle == ar.handle else ""
         rows.append([handle + mark, c["creature"], c["species"], c["level"], c["record"], c["power"], c["mutations"]])
     print(_table(rows))
@@ -173,7 +183,7 @@ def cmd_scout(args: argparse.Namespace) -> int:
     card = ar.trainers().get(args.handle)
     if card is None:
         raise ArenaError(f"no trainer {args.handle!r}; see `promptlings arena list`")
-    c = _card_line(card)
+    c = card_line(card)
     try:
         from promptlings.render import emoji
         if isinstance(card.get("appearance"), dict):
@@ -208,7 +218,7 @@ def cmd_inbox(args: argparse.Namespace) -> int:
         return 0
     for ch in incoming:
         card = ch.data.get("challenger_card")
-        c = _card_line(card if isinstance(card, dict) else {})
+        c = card_line(card if isinstance(card, dict) else {})
         msg = clean_text(ch.data.get("message"), arena.MESSAGE_MAX)
         print(f"⚔️  {ch.id} from {ch.challenger}: {c['creature']} ({c['species']}, lv {c['level']}, "
               f"{c['record']}, power {c['power']}, mutations: {c['mutations']})")
@@ -226,8 +236,8 @@ def cmd_accept(args: argparse.Namespace) -> int:
     ar.transport.pull()
     ch = ar.accept(args.id, snap)
     ar.transport.push(f"promptlings: {cfg.handle} accepts {ch.id}")
-    print(f"Accepted! The battle resolves once {ch.challenger} syncs and reveals their creature "
-          f"(they forfeit after {arena.REVEAL_TTL.days} days). Check back with `promptlings arena sync`.")
+    print(f"Accepted! The battle resolves automatically once {ch.challenger}'s Promptling syncs and "
+          f"reveals itself (they forfeit after {arena.REVEAL_TTL.days} days). You'll be told the result.")
     return 0
 
 
@@ -333,8 +343,12 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     where.add_argument("--git", metavar="URL", help="private team git repo")
     where.add_argument("--dir", metavar="PATH", help="shared folder")
     s.add_argument("--handle", help="your arena handle (a-z, 0-9, _ or -)")
+    s.add_argument("--sync-interval", type=int, default=300, metavar="SECONDS",
+                   help="how often to sync automatically in the background (default 300, min 30)")
     s.set_defaults(func=_guard(cmd_setup), skip_scan=True)
-    asub.add_parser("sync", help="publish your card, reveal, resolve battles").set_defaults(func=_guard(cmd_sync))
+    s = asub.add_parser("sync", help="sync now (also runs automatically in the background)")
+    s.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    s.set_defaults(func=_guard(cmd_sync))
     asub.add_parser("list", help="coworkers' fuzzy cards").set_defaults(func=_guard(cmd_list), skip_scan=True)
     s = asub.add_parser("scout", help="look closer at one trainer")
     s.add_argument("handle")
