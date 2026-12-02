@@ -223,6 +223,18 @@ class TextRenderTest(unittest.TestCase):
         widths = {columns(line) for line in out.splitlines() if line}
         self.assertLessEqual(max(widths), 2 * (3 * 16 + 2))  # three creatures plus two gaps
 
+    def test_blocks(self):
+        from promptlings.render import blocks
+        for sid in content.SPECIES:
+            look = appearance(sid, mutations=["halo"])
+            plain = blocks.lines(look, color=False)
+            self.assertLessEqual(len(plain), 9)  # mascot-sized
+            self.assertLessEqual(max(len(line) for line in plain), 16)
+            self.assertTrue(set("".join(plain)) <= set(blocks.QUADS))
+            colored = blocks.render(look)
+            self.assertIn("\x1b[38;2;", colored)
+            self.assertTrue(colored.count("\x1b[0m") >= 1)
+
     def test_emoji_nearest(self):
         self.assertEqual(emoji.nearest("#e04848"), "🟥")
         self.assertEqual(emoji.nearest("#3d7be0"), "🟦")

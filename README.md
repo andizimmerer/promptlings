@@ -106,6 +106,8 @@ Unanswered challenges expire after 7 days. A challenger who never reveals forfei
 
 Promptlings scans **all** local logs every time, whichever agent is running. Opus tokens spent in Claude Code and Codex tokens spent in VS Code all feed the same creature. The scan is incremental and takes milliseconds. Counts survive Claude Code deleting old logs, because totals are kept in `~/.promptlings/ledger.json`.
 
+Hook notices (the hatching egg and a once-a-day hello from your creature) use 24-bit ANSI colors. If your terminal shows raw escape codes instead, set `PROMPTLINGS_HOOK_COLOR=0` (`NO_COLOR` works too).
+
 Optional status line for Claude Code, in `~/.claude/settings.json`:
 
 ```json

@@ -6,14 +6,39 @@ The hook must never break a session: every error is swallowed and it exits 0.
 from __future__ import annotations
 
 import json
+import os
+from datetime import date
 from typing import Optional
 
 from promptlings import elements, state, usage
 from promptlings.paths import home
 
 MAX_OUTPUT = 2500
-MAX_SYSTEM_MESSAGE = 1500  # room for the egg banner
+MAX_SYSTEM_MESSAGE = 8000  # room for colored (ANSI) banners
 _DECLINED_MARKER = ".onboarding_declined"
+_GREETED_MARKER = ".greeted"
+RESET = "\x1b[0m"
+
+
+def use_color() -> bool:
+    """ANSI colors in hook messages; PROMPTLINGS_HOOK_COLOR=0 or NO_COLOR turns them off."""
+    return os.environ.get("PROMPTLINGS_HOOK_COLOR", "1") != "0" and "NO_COLOR" not in os.environ
+
+
+def _paint(text: str, rgb: tuple, bold: bool = False) -> str:
+    if not use_color():
+        return text
+    return f"\x1b[{'1;' if bold else ''}38;2;{rgb[0]};{rgb[1]};{rgb[2]}m{text}{RESET}"
+
+
+def _side_by_side(art: list[str], art_width: int, text: list[str]) -> str:
+    """Art lines (which may contain ANSI codes) with text beside them, vertically centered."""
+    top = max(0, (len(art) - len(text)) // 2)
+    text = [""] * top + text
+    rows = max(len(art), len(text))
+    art = art + [" " * art_width] * (rows - len(art))
+    text = text + [""] * (rows - len(text))
+    return "\n".join(f"{a}   {t}".rstrip() for a, t in zip(art, text))
 
 
 def status_line(st: Optional[dict], ledger: dict) -> str:
@@ -56,8 +81,8 @@ def _agent_context(st: dict, ledger: dict, news: list[str], pending: Optional[st
     parts = [
         f"Promptlings: the user's companion creature is {st['name']} the {sp.name} "
         f"({sp.element}, Lv{state.level(st, ledger)}). It grows with token usage. "
-        "The `promptlings` CLI has status, show, tree, customize, loadout and arena commands; "
-        "the Promptlings skills (buddy, hatch, customize, skill-tree, arena) cover the details."
+        "The `promptlings` CLI has status, show, tree, usage, loadout, wild and arena commands; "
+        "the Promptlings skills (buddy, skill-tree, arena, reset) cover the details. Its look is final."
     ]
     if news:
         parts.append("New: " + "; ".join(news) + ".")
@@ -100,25 +125,76 @@ def allow_onboarding() -> None:
 EGG = [
     "      .-~~~-.",
     "    .'  o    '.",
-    "   /   .   o   \\",
-    "  ;  o    .     ;",
-    "  |    .    o   |",
+    "   /   ·   o   \\",
+    "  ;  o    ·     ;",
+    "  |    ·    o   |",
     "  |/\\/\\/\\/\\/\\/\\/|",
-    "  ;   o   .   o ;",
-    "   \\   .   o   /",
+    "  ;   o   ·   o ;",
+    "   \\   ·   o   /",
     "    '.  o   .'",
     "      '-...-'",
 ]
 
 
+SHELL, SPECKLE, CRACK, GOLD = (245, 230, 200), (232, 98, 44), (139, 90, 43), (245, 197, 24)
+
+
+def _egg_line(line: str) -> str:
+    """Color one egg row: shell, speckles and the crack, as merged color runs."""
+    crack = "/\\/" in line
+
+    def style(ch: str) -> Optional[tuple]:
+        if ch == " ":
+            return None
+        if ch in "o·":
+            return SPECKLE
+        return CRACK if crack and ch in "/\\" else SHELL
+
+    out, run, current = [], "", None
+    for ch in line + " ":
+        st = style(ch)
+        if st != current and run:
+            out.append(_paint(run, current, bold=current is not SHELL) if current else run)
+            run = ""
+        current = st
+        run += ch
+    return "".join(out) + run[:-1]
+
+
 def egg_banner(title: list[str], lines: list[str]) -> str:
-    """The hatching notice: a cracked, speckled ASCII egg with short text beside it (~45 columns)."""
+    """The hatching notice: a cracked, speckled egg with short text beside it (~45 columns)."""
     width = max(len(a) for a in EGG)
-    text = title + ["~" * max(len(t) for t in title), ""] + lines
-    rows = max(len(EGG), len(text))
-    art = EGG + [""] * (rows - len(EGG))
-    text += [""] * (rows - len(text))
-    return "\n" + "\n".join(f"{a.ljust(width)}   {t}".rstrip() for a, t in zip(art, text)) + "\n"
+    art = [_egg_line(a.ljust(width)) for a in EGG]
+    text = [_paint(t, GOLD, bold=True) for t in title] + ["~" * max(len(t) for t in title), ""] + lines
+    return "\n" + _side_by_side(art, width, text) + "\n"
+
+
+def daily_greeting(st: dict, ledger: dict) -> Optional[str]:
+    """Once a day: the creature in colored block pixels with its level and next unlock."""
+    marker = home() / _GREETED_MARKER
+    today = date.today().isoformat()
+    try:
+        if marker.read_text().strip() == today:
+            return None
+    except OSError:
+        pass
+    marker.write_text(today)
+    try:
+        from promptlings.render import blocks
+    except ImportError:
+        return None
+    look = state.appearance(st)
+    sp = state.species_of(st)
+    rec = st.get("record", {})
+    nxt = state.next_unlock(st, ledger)
+    text = [
+        _paint(f"{st['name']} the {sp.name}", GOLD, bold=True),
+        f"Lv {state.level(st, ledger)} · {sp.element} · {rec.get('wins', 0)}W-{rec.get('losses', 0)}L",
+    ]
+    if nxt:
+        text.append(f"next: {nxt['name']} {nxt['pct']}%")
+    art = blocks.lines(look, color=use_color())
+    return "\n" + _side_by_side(art, blocks.width(look), text) + "\n"
 
 
 def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple[str, str]]:
@@ -187,7 +263,9 @@ def _messages(event: str, fmt: str) -> Optional[tuple[str, str]]:
     if event == "session-start":
         pending = pending_summary()
         user_bits = news + arena_user + ([pending] if pending and not arena_user else [])
-        return " · ".join(user_bits), " ".join([_agent_context(st, ledger, news, pending)] + arena_agent)
+        greeting = daily_greeting(st, ledger)
+        user_msg = "\n".join(filter(None, [greeting, " · ".join(user_bits)]))
+        return user_msg, " ".join([_agent_context(st, ledger, news, pending)] + arena_agent)
     if not news and not arena_user:
         return None  # stay silent on ordinary prompts
     context = " ".join(([f"Promptlings news: {'; '.join(news)}."] if news else []) + arena_agent)

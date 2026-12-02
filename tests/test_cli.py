@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import os
 import shutil
 import tempfile
@@ -91,8 +92,10 @@ class CliTest(unittest.TestCase):
         banner = payload["systemMessage"]
         self.assertIn("IS ABOUT TO HATCH", banner)
         self.assertIn("Send any message", banner)
-        self.assertLessEqual(max(len(line) for line in banner.splitlines()), 48)
-        self.assertIn("\\/\\/", banner)  # the cracked ASCII egg
+        visible = re.sub(r"\x1b\[[0-9;]*m", "", banner)
+        self.assertLessEqual(max(len(line) for line in visible.splitlines()), 48)
+        self.assertIn("\x1b[", banner)  # colored by default
+        self.assertIn("\\/\\/", visible)  # the cracked ASCII egg
         self.assertGreater(len(banner.splitlines()), 8)
         ctx = payload["hookSpecificOutput"]["additionalContext"]
         self.assertIn("ONBOARDING", ctx)
@@ -105,6 +108,8 @@ class CliTest(unittest.TestCase):
         self.assertIn("unfinished", run("hook", "session-start")[1])
         run("seal")
         out = json.loads(run("hook", "session-start")[1])
+        self.assertIn("Blaze the Emberkit", out["systemMessage"])  # daily greeting with block sprite
+        self.assertNotIn("Blaze the Emberkit", json.loads(run("hook", "session-start")[1]).get("systemMessage", ""))
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
         self.assertIn("Blaze", out["hookSpecificOutput"]["additionalContext"])
         text = run("hook", "session-start", "--format", "text")[1]

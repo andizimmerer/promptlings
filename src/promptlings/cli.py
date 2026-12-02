@@ -266,12 +266,12 @@ def cmd_show(args: argparse.Namespace) -> int:
     look, info = target
     fmt = args.format
     if fmt == "auto":
-        fmt = "ansi" if sys.stdout.isatty() else "emoji"
+        fmt = "blocks" if sys.stdout.isatty() else "emoji"
     mod = _renderer("svg" if fmt in ("svg", "html") else fmt)
     if mod is None:
         return 1
-    if fmt in ("ansi", "emoji", "grid"):
-        art = mod.render(look)
+    if fmt in ("ansi", "emoji", "grid", "blocks"):
+        art = mod.render(look, color=sys.stdout.isatty()) if fmt == "blocks" else mod.render(look)
         caption = f"{emoji_for(info['element'])} {info['name']} · Lv {info['level']} {info['species']}"
         text = f"{art}\n{caption}"
         if args.out:
@@ -431,7 +431,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("show", help="draw your creature")
     s.add_argument("--species", help="preview a starter's default look instead")
-    s.add_argument("--format", choices=("auto", "ansi", "emoji", "grid", "svg", "html"), default="auto")
+    s.add_argument("--format", choices=("auto", "blocks", "ansi", "emoji", "grid", "svg", "html"), default="auto")
     s.add_argument("--out", help="write to this file")
     s.set_defaults(func=cmd_show)
 
