@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "promptlings"
+version = "0.1.0"
+description = "Pixel-art companion creatures for Claude Code and Codex that grow with your token usage."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+gif = ["Pillow>=9"]
+
+[project.scripts]
+promptlings = "promptlings.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
