@@ -9,12 +9,12 @@ description: Show the user's Promptling (pixel-art companion that grows with tok
 
 Everything goes through the `promptlings` command, which needs only Python 3. If `promptlings` is not on PATH, run the launcher at `bin/promptlings` in the plugin root (two directories above this SKILL.md, also available as `${CLAUDE_PLUGIN_ROOT}/bin/promptlings` in Claude Code).
 
-Tool output is often collapsed in the UI, so **copy any sprite or table the user should see into your reply**, inside a fenced code block so emoji pixels stay aligned.
+**Art:** in Claude Code, Promptlings hooks draw the creature in color whenever you run `promptlings show`, `hatch`, `customize` or `seal`, so never paste sprites yourself. In other agents, paste the output of `promptlings show --format emoji` inside a fenced code block. Tables and text output are often collapsed in the UI, so copy what matters into your reply.
 
 ## Steps
 
 1. Run `promptlings status`. If no creature has hatched yet, run the **onboarding** skill.
-2. Run `promptlings show --format emoji` and paste the sprite.
+2. Run `promptlings show` (the hook displays it in color).
 3. Summarize: name, species and element, level, record, and the 1–3 closest skill unlocks with their progress (which model, which metric, how far).
 4. If the user asks about raw usage, run `promptlings usage` (add `--days N` for a window).
 5. Offer `promptlings show --format html` for a crisp card (it prints a file path the user can open in a browser).

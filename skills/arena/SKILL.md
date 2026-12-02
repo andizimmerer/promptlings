@@ -9,7 +9,7 @@ description: Challenge coworkers' Promptlings, accept or decline challenges, run
 
 Everything goes through the `promptlings` command, which needs only Python 3. If `promptlings` is not on PATH, run the launcher at `bin/promptlings` in the plugin root (two directories above this SKILL.md, also available as `${CLAUDE_PLUGIN_ROOT}/bin/promptlings` in Claude Code).
 
-Tool output is often collapsed in the UI, so **copy any sprite or table the user should see into your reply**, inside a fenced code block so emoji pixels stay aligned.
+**Art:** in Claude Code, Promptlings hooks draw the creature in color whenever you run `promptlings show`, `hatch`, `customize` or `seal`, so never paste sprites yourself. In other agents, paste the output of `promptlings show --format emoji` inside a fenced code block. Tables and text output are often collapsed in the UI, so copy what matters into your reply.
 
 The arena is private to the team: either a private git repo on the company's git host or a shared folder. Nothing is published to the open internet.
 

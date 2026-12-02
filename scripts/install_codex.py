@@ -69,6 +69,7 @@ def _write_json(path: Path, data: dict) -> None:
 EVENTS = {
     "SessionStart": ("session-start", {"matcher": "startup|resume"}, "Waking up your Promptling", 10),
     "UserPromptSubmit": ("prompt-submit", {}, None, 5),
+    "PostToolUse": ("post-tool", {}, None, 5),
 }
 
 

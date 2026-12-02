@@ -454,7 +454,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("statusline", help="one-line status for a statusLine").set_defaults(func=cmd_statusline)
 
     s = sub.add_parser("hook", help="integration hooks")
-    s.add_argument("event", choices=("session-start", "prompt-submit"))
+    s.add_argument("event", choices=("session-start", "prompt-submit", "post-tool"))
     s.add_argument("--format", choices=("json", "codex", "text"), default="json",
                    help="json: Claude Code hook JSON; codex: hook JSON, Codex wording; text: plain stdout")
     s.set_defaults(func=cmd_hook, skip_scan=True)

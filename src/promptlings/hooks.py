@@ -7,14 +7,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sys
 from datetime import date
 from typing import Optional
 
-from promptlings import elements, state, usage
+from promptlings import content, elements, state, usage
 from promptlings.paths import home
 
 MAX_OUTPUT = 2500
-MAX_SYSTEM_MESSAGE = 8000  # room for colored (ANSI) banners
+MAX_SYSTEM_MESSAGE = 20000  # room for colored (ANSI) art
 _DECLINED_MARKER = ".onboarding_declined"
 _GREETED_MARKER = ".greeted"
 RESET = "\x1b[0m"
@@ -197,25 +199,26 @@ def daily_greeting(st: dict, ledger: dict) -> Optional[str]:
     return "\n" + _side_by_side(art, blocks.width(look), text) + "\n"
 
 
+def _steps(fmt: str) -> str:
+    """Onboarding instructions for the agent. Art is drawn by the hooks, never by the agent."""
+    ask = ("AskUserQuestion (max 4 options per question: three starters plus 'Show the other 3', "
+           "then the other three; element and a few words in each description; NO previews and no art)"
+           ) if fmt == "json" else "short questions in chat"
+    return ("Keep it fast: no preamble, don't read files or skills first. The user sees colored pixel art "
+            "drawn by Promptlings hooks, so never paste sprites or emoji art yourself. Steps, all asked with "
+            f"{ask}: 1) pick a starter (Emberkit ember fox, Pebblop stone armadillo, Drizzlet tide "
+            "axolotl, Mossnap bloom turtle, Sparkowl volt owl, Gustail gale ferret; 'Not now' continues "
+            "with the request, 'Never' runs `promptlings onboarding --never`); 2) name it (suggest 3); "
+            "3) run `promptlings hatch <species> --name \"<name>\"`; 4) ask how it should look in their own "
+            "words (or keep the default), run `promptlings customize \"<their words verbatim>\"`, and paint "
+            "details the presets can't cover as the onboarding skill describes; 5) ask 'Lock it in?' (Lock it "
+            "in / Change something); 6) run `promptlings seal`. Then continue with the user's request.")
+
+
 def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple[str, str]]:
-    """(user message, agent instructions) for first-run setup, or None if declined."""
+    """Session start: the egg banner plus agent instructions, or None if declined."""
     if resume is None and (home() / _DECLINED_MARKER).exists():
         return None
-    ask = ("your ask-the-user question tool (AskUserQuestion in Claude Code; it allows max 4 options, "
-           "so split the six starters over two questions, put each starter's emoji sprite in the option "
-           "preview, and remember users can always type their own answer)") if fmt == "json" else (
-           "short questions in chat (use a question/choice tool if you have one)")
-    steps = ("Run the Promptlings onboarding before handling the user's first request, keep it playful "
-             f"and quick, and use {ask}: "
-             "1) run `promptlings species --emoji`, let the user pick a starter (offer 'Not now' too; on "
-             "'Not now' just continue, on 'Never' run `promptlings onboarding --never`); "
-             "2) ask for a name (suggest 3 fitting ones); 3) run `promptlings hatch <species> --name \"<name>\"`; "
-             "4) ask how it should look in their own words (or 'keep the default'), then run "
-             "`promptlings customize \"<their words verbatim>\"` and paint uncovered details as the "
-             "onboarding skill describes; 5) show it with `promptlings show --format emoji` in a code block "
-             "and ask 'Lock it in?' (Lock it in / Change something); 6) on lock-in run `promptlings seal`: "
-             "the look is final afterwards, only `promptlings reset` starts over. Then continue with the "
-             "user's original request.")
     if resume is not None:
         sp = state.species_of(resume)
         banner = egg_banner([f"{resume['name'].upper()} IS STILL", "HALF IN ITS SHELL!"], [
@@ -224,15 +227,77 @@ def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple
         ])
         return (banner,
                 f"PROMPTLINGS ONBOARDING (unfinished): {resume['name']} the {sp.name} has hatched but its "
-                "look isn't final yet. Continue at step 4. " + steps)
+                "look isn't final yet. On the user's next message continue at step 4. " + _steps(fmt))
     banner = egg_banner(["A PROMPTLING EGG", "IS ABOUT TO HATCH!"], [
         "Something is wiggling...", "",
         "Send any message", "(try: hatch!) to meet", "your new companion.", "",
         "Not now? Say 'not now'.",
     ])
-    return (banner, "PROMPTLINGS ONBOARDING (first run): " + steps +
-            " The user was shown a banner telling them to send any message (e.g. 'hatch!') to start; "
-            "if their first message is just that, start the onboarding right away.")
+    return (banner, "PROMPTLINGS ONBOARDING (first run): on the user's first message run the onboarding "
+            "before anything else. " + _steps(fmt))
+
+
+def _once_per_session(name: str, session: str) -> bool:
+    """True the first time ``name`` is asked for in this session (always True without a session id)."""
+    if not session:
+        return True
+    marker = home() / f".{name}-session"
+    try:
+        if marker.read_text().strip() == session:
+            return False
+    except OSError:
+        pass
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(session)
+    return True
+
+
+def starter_gallery(fmt: str, session: str) -> Optional[tuple[str, str]]:
+    """First prompt of a session without a creature: all six starters in color, instantly."""
+    if (home() / _DECLINED_MARKER).exists() or not _once_per_session("gallery", session):
+        return None
+    try:
+        from promptlings.render import blocks
+    except ImportError:
+        return None
+    items = [(f"{i} {sp.name} {elements.ELEMENT_EMOJI.get(sp.element, '')}".rstrip(),
+              {"species": sp.id, "palette": dict(sp.palette), "eyes": state.DEFAULT_EYES,
+               "accessories": [], "mutations": [], "badges": []})
+             for i, sp in enumerate(content.SPECIES.values(), 1)]
+    art = blocks.gallery(items, color=use_color())
+    title = _paint("CHOOSE YOUR PROMPTLING!", GOLD, bold=True)
+    return (f"\n{title}\n\n{art}\n",
+            "PROMPTLINGS ONBOARDING NOW: the user was just shown all six starters as colored art. "
+            "Your FIRST action must be the starter question. " + _steps(fmt))
+
+
+def creature_card(st: dict, ledger: dict, headline: str) -> str:
+    """The creature in colored blocks with a headline and its level beside it."""
+    from promptlings.render import blocks
+
+    look = state.appearance(st)
+    sp = state.species_of(st)
+    text = [_paint(headline, GOLD, bold=True),
+            f"{st['name']} the {sp.name} · Lv {state.level(st, ledger)} · {sp.element}"]
+    return "\n" + _side_by_side(blocks.lines(look, color=use_color()), blocks.width(look), text) + "\n"
+
+
+_TOOL_HEADLINES = (("seal", "LOCKED IN!"), ("hatch", "IT HATCHED!"), ("customize", "NEW LOOK!"),
+                   ("show", "HI THERE!"))
+
+
+def after_tool(payload: dict) -> Optional[tuple[str, str]]:
+    """After the agent runs hatch / customize / seal, show the creature in color."""
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command", "") if isinstance(tool_input, dict) else tool_input
+    command = " ".join(command) if isinstance(command, list) else str(command or "")
+    headline = next((h for word, h in _TOOL_HEADLINES
+                     if re.search(rf"promptlings[\"']?\s+{word}\b", command)), None)
+    st = state.load() if headline else None
+    if st is None:
+        return None
+    card = creature_card(st, usage.scan(save=False), headline)
+    return card, "The user can see the creature in color now; don't paste any art."
 
 
 def _arena_updates(fmt: str) -> tuple[list[str], list[str]]:
@@ -250,12 +315,16 @@ def _arena_updates(fmt: str) -> tuple[list[str], list[str]]:
     return users, agent
 
 
-def _messages(event: str, fmt: str) -> Optional[tuple[str, str]]:
+def _messages(event: str, fmt: str, payload: dict) -> Optional[tuple[str, str]]:
     """(user message, agent context) or None if there is nothing to say."""
+    if event == "post-tool":
+        return after_tool(payload)
     ledger = usage.scan()
     st = state.load()
     if st is None:
-        return onboarding_prompt(fmt) if event == "session-start" else None
+        if event == "session-start":
+            return onboarding_prompt(fmt)
+        return starter_gallery(fmt, str(payload.get("session_id", "")))
     if not state.is_sealed(st) and event == "session-start":
         return onboarding_prompt(fmt, resume=st)
     news = unlock_news(st, state.refresh_unlocks(st, ledger))
@@ -272,7 +341,8 @@ def _messages(event: str, fmt: str) -> Optional[tuple[str, str]]:
     return " · ".join(news + arena_user), context
 
 
-_EVENT_NAMES = {"session-start": "SessionStart", "prompt-submit": "UserPromptSubmit"}
+_EVENT_NAMES = {"session-start": "SessionStart", "prompt-submit": "UserPromptSubmit",
+                "post-tool": "PostToolUse"}
 
 
 def render(user_msg: str, context: str, fmt: str, event: str = "session-start") -> str:
@@ -286,10 +356,28 @@ def render(user_msg: str, context: str, fmt: str, event: str = "session-start") 
     return json.dumps(out, ensure_ascii=False)
 
 
+def _payload() -> dict:
+    """The hook's JSON input on stdin (session id, tool input...); {} when there is none."""
+    if sys.stdin is None or sys.stdin.isatty():
+        return {}
+    try:
+        import select
+
+        if hasattr(sys.stdin, "fileno") and not select.select([sys.stdin], [], [], 0.5)[0]:
+            return {}  # nothing piped in (e.g. run by hand); never hang a session
+    except (ImportError, OSError, ValueError):
+        pass  # no fileno (tests) or no select on this platform: just read
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def run(event: str = "session-start", fmt: str = "json") -> int:
     """Scan, unlock, sync in the background and print the hook payload. Always returns 0."""
     try:
-        msgs = _messages(event, fmt)
+        msgs = _messages(event, fmt, _payload())
         if msgs:
             print(render(*msgs, fmt=fmt, event=event))
     except Exception:  # a hook must never break the session

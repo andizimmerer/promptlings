@@ -14,6 +14,7 @@ holes, which gives a crisp silhouette for chat.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import List, Optional, Sequence, Tuple
 
@@ -21,6 +22,7 @@ from .. import sprites
 
 QUADS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"  # index = TL + 2*TR + 4*BL + 8*BR
 RESET = "\x1b[0m"
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 Grid = List[List[Optional[str]]]
 
 
@@ -144,6 +146,10 @@ def _holes(px: Grid, appearance: dict) -> Grid:
     return out
 
 
+def visible_len(text: str) -> int:
+    return len(_ANSI_RE.sub("", text))
+
+
 def render(appearance: dict, color: bool = True) -> str:
     return "\n".join(lines(appearance, color))
 
@@ -151,3 +157,26 @@ def render(appearance: dict, color: bool = True) -> str:
 def width(appearance: dict) -> int:
     px = subpixels(appearance)
     return (len(px[0]) + 1) // 2
+
+
+def gallery(items: Sequence[Tuple[str, dict]], columns: int = 3, gap: int = 3,
+            color: bool = True) -> str:
+    """Several creatures side by side (bottom-aligned), each with a label underneath."""
+    blocks = []
+    for label, look in items:
+        art = lines(look, color)
+        w = max(width(look), len(label))
+        blocks.append(([a + " " * (w - visible_len(a)) for a in art], label.ljust(w), w))
+    out: List[str] = []
+    for i in range(0, len(blocks), columns):
+        chunk = blocks[i:i + columns]
+        height = max(len(art) for art, _, _ in chunk)
+        for r in range(height):
+            row = []
+            for art, _, w in chunk:
+                offset = r - (height - len(art))
+                row.append(art[offset] if offset >= 0 else " " * w)
+            out.append((" " * gap).join(row).rstrip())
+        out.append((" " * gap).join(label for _, label, _ in chunk).rstrip())
+        out.append("")
+    return "\n".join(out).rstrip()

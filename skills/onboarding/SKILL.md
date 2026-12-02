@@ -10,13 +10,15 @@ user-invocable: false
 
 Everything goes through the `promptlings` command, which needs only Python 3. If `promptlings` is not on PATH, run the launcher at `bin/promptlings` in the plugin root (two directories above this SKILL.md, also available as `${CLAUDE_PLUGIN_ROOT}/bin/promptlings` in Claude Code).
 
-Tool output is often collapsed in the UI, so **copy any sprite or table the user should see into your reply**, inside a fenced code block so emoji pixels stay aligned.
+**Art:** in Claude Code, Promptlings hooks draw the creature in color whenever you run `promptlings show`, `hatch`, `customize` or `seal`, so never paste sprites yourself. In other agents, paste the output of `promptlings show --format emoji` inside a fenced code block. Tables and text output are often collapsed in the UI, so copy what matters into your reply.
 
 The look is chosen **once**. After `promptlings seal` it is final, and only `promptlings reset` (the **reset** skill) starts over. Keep the whole flow quick and playful (a minute or two), then get back to what the user originally asked.
 
 ## 1. Pick a starter
 
-Run `promptlings species --emoji`. In Claude Code, ask with AskUserQuestion. It allows at most 4 options per question, so split the starters across two questions: Emberkit, Pebblop and Drizzlet, plus "Show the others"; then Mossnap, Sparkowl and Gustail. Put each starter's emoji sprite in the option `preview` and its element and one-liner in the description. Elsewhere, paste the sprites in a code block and ask in chat.
+In Claude Code the prompt hook has already shown all six starters as colored art the moment the user wrote their first message, so **ask right away**, with no preamble and no reading first. Use AskUserQuestion, which allows at most 4 options: three starters plus "Show the other 3", then the other three. Put the element and a few words in each description, and **no previews or art** (they are slow to write and the user already sees the colors). In other agents, paste `promptlings species --emoji` in a code block and ask in chat.
+
+The starters: Emberkit (ember fox cub), Pebblop (stone armadillo), Drizzlet (tide axolotl), Mossnap (bloom turtle), Sparkowl (volt owlet), Gustail (gale ferret on a cloud).
 
 Always allow "Not now" (just continue with the user's request; it will be offered again next session). If they never want it, run `promptlings onboarding --never`.
 
@@ -48,4 +50,4 @@ Mutations (spiky tails, wings, crystal armor, crowns) can't be painted on as rea
 
 ## 4. Lock it in
 
-Show it with `promptlings show --format emoji` in a code block and ask "Lock it in?" with the options **Lock it in** or **Change something**. Repeat step 3 until they're happy, then run `promptlings seal`. Briefly mention that it levels up from their token usage (`/promptlings:skill-tree`) and can fight coworkers (`/promptlings:arena`).
+The hook shows the result in color after every `hatch` / `customize` (elsewhere: paste `promptlings show --format emoji` in a code block). Ask "Lock it in?" with the options **Lock it in** or **Change something**. Repeat step 3 until they're happy, then run `promptlings seal`. Briefly mention that it levels up from their token usage (`/promptlings:skill-tree`) and can fight coworkers (`/promptlings:arena`).

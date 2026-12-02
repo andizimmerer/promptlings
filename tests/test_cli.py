@@ -119,3 +119,44 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HookArtTest(unittest.TestCase):
+    """Art drawn by hooks: the starter gallery and the post-tool creature card."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.env = mock.patch.dict(os.environ, {"PROMPTLINGS_HOME": str(root / "home"),
+                                                "CLAUDE_CONFIG_DIR": str(root / "claude"),
+                                                "CODEX_HOME": str(root / "codex")})
+        self.env.start()
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def hook(self, event: str, payload: dict) -> dict:
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            code, out = run("hook", event)
+        self.assertEqual(code, 0)
+        return json.loads(out) if out.strip() else {}
+
+    def test_starter_gallery_once_per_session(self) -> None:
+        out = self.hook("prompt-submit", {"session_id": "s1", "prompt": "hatch!"})
+        art = out["systemMessage"]
+        for name in ("Emberkit", "Pebblop", "Drizzlet", "Mossnap", "Sparkowl", "Gustail"):
+            self.assertIn(name, art)
+        self.assertIn("\x1b[38;2;", art)
+        self.assertIn("FIRST action", out["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.hook("prompt-submit", {"session_id": "s1"}), {})
+        self.assertIn("systemMessage", self.hook("prompt-submit", {"session_id": "s2"}))
+
+    def test_post_tool_card(self) -> None:
+        run("hatch", "sparkowl", "--name", "Volta")
+        cmd = {"tool_name": "Bash", "tool_input": {"command": '"/p/bin/promptlings" customize "gold"'}}
+        out = self.hook("post-tool", cmd)
+        self.assertIn("NEW LOOK!", out["systemMessage"])
+        self.assertIn("Volta the Sparkowl", out["systemMessage"])
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
+        self.assertEqual(self.hook("post-tool", {"tool_name": "Bash", "tool_input": {"command": "ls -la"}}), {})
