@@ -202,9 +202,13 @@ class HookArtTest(unittest.TestCase):
 
     def test_post_tool_card(self) -> None:
         run("hatch", "sparkowl", "--name", "Volta")
-        cmd = {"tool_name": "Bash", "tool_input": {"command": '"/p/bin/promptlings" customize "gold"'}}
-        out = self.hook("post-tool", cmd)
-        self.assertIn("NEW LOOK!", out["systemMessage"])
+        bash = lambda c: {"tool_name": "Bash", "tool_input": {"command": c}}  # noqa: E731
+        # building the look in steps draws nothing; only the final `show` does
+        for step in ('"/p/bin/promptlings" customize "gold"', 'promptlings customize --paint "1,1=#ff0000"',
+                     "promptlings show --format grid", "promptlings hatch", "promptlings show --species emberkit"):
+            self.assertEqual(self.hook("post-tool", bash(step)), {}, step)
+        out = self.hook("post-tool", bash('"/p/bin/promptlings" show'))
+        self.assertIn("YOUR NEW LOOK!", out["systemMessage"])
         self.assertIn("Volta the Sparkowl", out["systemMessage"])
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
         self.assertEqual(self.hook("post-tool", {"tool_name": "Bash", "tool_input": {"command": "ls -la"}}), {})

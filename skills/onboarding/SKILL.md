@@ -10,7 +10,7 @@ user-invocable: false
 
 Everything goes through the `promptlings` command, which needs only Python 3. If `promptlings` is not on PATH, run the launcher at `bin/promptlings` in the plugin root (two directories above this SKILL.md, also available as `${CLAUDE_PLUGIN_ROOT}/bin/promptlings` in Claude Code).
 
-**Art:** in Claude Code, Promptlings hooks draw the creature in color whenever you run `promptlings show`, `hatch`, `customize` or `seal`, so never paste sprites yourself. In other agents, paste the output of `promptlings show --format emoji` inside a fenced code block. Tables and text output are often collapsed in the UI, so copy what matters into your reply.
+**Art:** in Claude Code, a Promptlings hook draws the creature in color when you run plain `promptlings show` (and after `promptlings learn <skill>`), so never paste sprites yourself. `hatch`, `customize` and `seal` draw nothing: after a series of changes, run `promptlings show` once so the user sees only the finished look. In other agents, paste the output of `promptlings show --format emoji` inside a fenced code block. Tables and text output are often collapsed in the UI, so copy what matters into your reply.
 
 **In an IDE chat panel** (VS Code extensions of Codex or Claude Code), where pixel art can't show, or when the hook context says "IDE": don't run the steps below in chat. Run `promptlings gui` (it opens the app at the hatching screen in the browser and prints a link and a QR code), then reply with one short sentence, the link as a markdown link, and the QR code copied exactly into a ```text code block for phones. The app handles picking, naming, the look and the first upgrades.
 
@@ -52,7 +52,7 @@ Mutations (spiky tails, wings, crystal armor, crowns) can't be painted on as rea
 
 ## 4. Lock it in
 
-The hook shows the result in color after every `hatch` / `customize` (elsewhere: paste `promptlings show --format emoji` in a code block). Ask "Lock it in?" with the options **Lock it in** or **Change something**. Repeat step 3 until they're happy, then run `promptlings seal`.
+When all `customize` / paint calls are done, run plain `promptlings show` **once**: the hook draws the finished look in color (elsewhere: paste `promptlings show --format emoji` in a code block). Don't show intermediate steps. Ask "Lock it in?" with the options **Lock it in** or **Change something**. Repeat step 3 until they're happy, then run `promptlings seal`.
 
 ## 5. First upgrades (the user chooses)
 

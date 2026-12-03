@@ -256,8 +256,9 @@ def _steps(fmt: str) -> str:
             "with the request, 'Never' runs `promptlings onboarding --never`); 2) name it (suggest 3); "
             "3) run `promptlings hatch <species> --name \"<name>\"`; 4) ask how it should look in their own "
             "words (or keep the default), run `promptlings customize \"<their words verbatim>\"`, and paint "
-            "details the presets can't cover as the onboarding skill describes; 5) ask 'Lock it in?' (Lock it "
-            "in / Change something); 6) run `promptlings seal`; 7) if `seal` reports earned upgrades, let the user pick ONE to learn first (ask with the skill names, kinds and a few words each; options are only the ready skills plus 'Later'), run `promptlings learn <id>`, and mention `promptlings learn` for the rest. Never pick for them. Then continue with the user's request.")
+            "details the presets can't cover as the onboarding skill describes (several customize/paint calls are "
+            "fine: nothing is drawn until you show it); then run plain `promptlings show` ONCE, which draws the "
+            "finished look for the user; 5) ask 'Lock it in?' (Lock it in / Change something: then repeat 4); 6) run `promptlings seal`; 7) if `seal` reports earned upgrades, let the user pick ONE to learn first (ask with the skill names, kinds and a few words each; options are only the ready skills plus 'Later'), run `promptlings learn <id>`, and mention `promptlings learn` for the rest. Never pick for them. Then continue with the user's request.")
 
 
 IDE_ONBOARDING = (
@@ -355,8 +356,9 @@ def creature_card(st: dict, ledger: dict, headline: str) -> str:
     return "\n" + _side_by_side(blocks.lines(look, color=use_color()), blocks.width(look), text) + "\n"
 
 
-_TOOL_HEADLINES = (("seal", "LOCKED IN!"), ("hatch", "IT HATCHED!"), ("customize", "NEW LOOK!"),
-                   ("show", "HI THERE!"), ("learn [\\w.-]+", "NEW SKILL!"))
+# Only an explicit plain `show` (and learning a skill) draws the creature: hatch, customize, paint
+# and seal stay silent, so a look built in several steps appears once, finished.
+_TOOL_HEADLINES = (("show", "HI THERE!"), ("learn [\\w.-]+", "NEW SKILL!"))
 
 
 def app_card() -> Optional[tuple[str, str]]:
@@ -388,7 +390,7 @@ def app_card() -> Optional[tuple[str, str]]:
 
 
 def after_tool(payload: dict) -> Optional[tuple[str, str]]:
-    """After the agent runs hatch / customize / seal / show / gui, show art (or the app link)."""
+    """After the agent runs `promptlings show` / `learn <skill>` / `gui`, show art (or the app link)."""
     tool_input = payload.get("tool_input")
     command = tool_input.get("command", "") if isinstance(tool_input, dict) else tool_input
     command = " ".join(command) if isinstance(command, list) else str(command or "")
@@ -396,9 +398,13 @@ def after_tool(payload: dict) -> Optional[tuple[str, str]]:
         return app_card()
     headline = next((h for word, h in _TOOL_HEADLINES
                      if re.search(rf"promptlings[\"']?\s+{word}\b", command)), None)
+    if headline and re.search(r"--(format|species|out)\b", command):
+        headline = None  # grids for painting, files and starter previews aren't the creature card
     st = state.load() if headline else None
     if st is None:
         return None
+    if headline == "HI THERE!" and not state.is_sealed(st):
+        headline = "YOUR NEW LOOK!"
     if in_ide():
         return ("", "This chat panel can't show Promptlings art. Don't paste sprites; to see the creature, the "
                     "user can open the app (`promptlings gui`, then share the link).")
