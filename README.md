@@ -45,7 +45,25 @@ To update, `git pull` in the clone. To remove everything: `python3 ~/promptlings
 
 ### Plain terminal
 
-`~/promptlings/bin/promptlings` (or `promptlings` once the Codex installer has linked it) is the full CLI. Try `promptlings --help`.
+Promptlings works on its own, too. Make the command available in every shell:
+
+- **Claude Code plugin users:** ask Claude to run `promptlings link`, or type `! promptlings link`.
+- **Codex installer users:** it's already linked.
+- **From a clone:** `~/promptlings/bin/promptlings link`.
+
+Then just type **`promptlings`**:
+
+- **No creature yet:** a guided hatching wizard. Pick from a colored gallery, name it, describe its look, lock it in.
+- **Otherwise:** your creature in colored pixel blocks, with its level, next unlock and what to try next.
+
+```sh
+promptlings                 # your creature (or hatch one, guided)
+promptlings tree            # skill tree and next unlocks
+promptlings wild            # practice battle
+promptlings fight mira      # challenge a coworker
+promptlings inbox           # accept / decline challenges with one key
+promptlings reset           # start over (asks first)
+```
 
 ## Get started
 
@@ -58,7 +76,7 @@ There is nothing to set up by hand. The **first time you start a session** after
 
 Say "Not now" and you'll be asked again next session. Changed your mind later? **`/promptlings:reset`** (or "reset my promptling") releases it and starts onboarding again. Your token history is kept, and a fresh creature starts with a 14-day "nest egg" of recent usage, so it rarely hatches at level 1.
 
-After that, just ask: *"show my promptling"*, *"what's my next unlock?"*, *"fight a wild one"*. Or use the CLI directly: `promptlings status`, `promptlings show`, `promptlings tree`, `promptlings wild`.
+After that, just ask: *"show my promptling"*, *"what's my next unlock?"*, *"fight a wild one"*. Or use the terminal: just type `promptlings` (see above).
 
 ## Play with your coworkers
 

@@ -45,7 +45,7 @@ class CliTest(unittest.TestCase):
     def test_not_hatched(self) -> None:
         code, out = run("status")
         self.assertEqual(code, 1)
-        self.assertIn("promptlings species", out)
+        self.assertIn("hatch", out)
         self.assertEqual(run("species")[0], 0)
 
     def test_onboarding_seal_and_reset(self) -> None:

@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
-from promptlings import arena, autosync, battle, content, elements, paths, state, usage
+from promptlings import arena, autosync, battle, content, elements, interactive, paths, state, usage
 from promptlings.arena import Arena, ArenaError, Config, clean_text
 
 WILD_ID_RE = re.compile(r"^wild-[0-9a-f]{8}$")
@@ -227,6 +227,21 @@ def cmd_inbox(args: argparse.Namespace) -> int:
         print(f"    accept: promptlings accept {ch.id}   decline: promptlings decline {ch.id}")
     for ch in outgoing:
         print(f"→  {ch.id} to {ch.defender}: {STATUS_LABEL[ch.status]}")
+    if incoming and interactive.is_interactive():
+        return _answer_interactively(args, incoming)
+    return 0
+
+
+def _answer_interactively(args: argparse.Namespace, incoming: list) -> int:
+    """In a terminal: accept / decline / skip each incoming challenge with one key."""
+    for ch in incoming:
+        answer = interactive.ask(f"\n{ch.challenger} wants to fight! [a]ccept, [d]ecline or [s]kip?", "s")
+        if answer is None:
+            return 0
+        choice = answer.lower()[:1]
+        if choice in ("a", "d"):
+            handler = cmd_accept if choice == "a" else cmd_decline
+            handler(argparse.Namespace(**{**vars(args), "id": ch.id}))
     return 0
 
 
@@ -356,10 +371,15 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     asub.add_parser("inbox", help="incoming and outgoing challenges").set_defaults(func=_guard(cmd_inbox), skip_scan=True)
     asub.add_parser("history", help="all your challenges and results").set_defaults(func=_guard(cmd_history), skip_scan=True)
 
-    s = subparsers.add_parser("challenge", help="challenge a coworker")
-    s.add_argument("handle")
-    s.add_argument("--message", "-m", help="trash talk (≤200 chars)")
-    s.set_defaults(func=_guard(cmd_challenge))
+    for name, text in (("challenge", "challenge a coworker"), ("fight", "same as challenge")):
+        s = subparsers.add_parser(name, help=text)
+        s.add_argument("handle")
+        s.add_argument("--message", "-m", help="trash talk (≤200 chars)")
+        s.set_defaults(func=_guard(cmd_challenge))
+    subparsers.add_parser("inbox", help="answer challenges (same as arena inbox)").set_defaults(
+        func=_guard(cmd_inbox), skip_scan=True)
+    subparsers.add_parser("sync", help="sync the arena now (same as arena sync)").set_defaults(
+        func=_guard(cmd_sync), background=False)
     s = subparsers.add_parser("accept", help="accept a challenge")
     s.add_argument("id")
     s.set_defaults(func=_guard(cmd_accept))

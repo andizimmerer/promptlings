@@ -18,15 +18,15 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable, Optional, Sequence
 
-from promptlings import content, describe, elements, hooks, state, usage
+from promptlings import content, describe, elements, hooks, interactive, state, usage
 from promptlings.paths import home
 
 BRANCHES = (("start", "Starter moves"), ("power", "Power"), ("endurance", "Endurance"),
             ("mastery", "Mastery"), ("capstone", "Capstone"), ("secret", "Secret"))
 _SHORT_FAMILY = {"any": "Any model", "claude": "Claude", "openai": "OpenAI/Codex", "codex": "Codex"}
 _METRIC_LABEL = {"cache_read": "cache reads", "active_days": "active days"}
-_NOT_HATCHED = ("No Promptling yet! Run `promptlings species` to meet the starters, then "
-                "`promptlings hatch <species> --name <name>`.")
+_NOT_HATCHED = ("No Promptling yet! Run `promptlings` in a terminal to hatch one (guided), "
+                "or ask your agent to \"hatch my promptling\".")
 
 
 # ---- formatting helpers --------------------------------------------------
@@ -143,6 +143,12 @@ def cmd_hatch(args: argparse.Namespace) -> int:
         print(f"You already have {old['name']} the {state.species_of(old).name}. "
               "`promptlings reset` releases it so you can hatch a new one.")
         return 1
+    if not args.species or not args.name:
+        if interactive.is_interactive():
+            return interactive.wizard(args.ledger)
+        print("Usage: promptlings hatch <species> --name <name>  (or run `promptlings` in a terminal "
+              "for the guided version)")
+        return 1
     try:
         st = state.hatch(args.species.lower(), args.name)
     except ValueError as e:
@@ -170,14 +176,24 @@ def cmd_reset(args: argparse.Namespace) -> int:
     if st is None:
         print("Nothing to reset: no Promptling yet.")
         return 0
+    warning = (f"This releases {st['name']} the {state.species_of(st).name} for good (level, skills, "
+               "record). Token history is kept.")
     if not args.yes:
-        print(f"This releases {st['name']} the {state.species_of(st).name} for good (level, skills, record). "
-              "Token history is kept. Re-run with --yes to confirm.")
-        return 1
+        if not interactive.is_interactive():
+            print(f"{warning} Re-run with --yes to confirm.")
+            return 1
+        print(warning)
+        if not interactive.confirm(f"Really say goodbye to {st['name']}?"):
+            print(f"{st['name']} stays. Phew.")
+            return 1
     state.reset()
     hooks.allow_onboarding()
-    print(f"{st['name']} waves goodbye. A new egg is waiting: your agent will walk you through hatching.")
+    print(f"{st['name']} waves goodbye. A new egg is waiting: run `promptlings` (or ask your agent) to hatch it.")
     return 0
+
+
+def cmd_link(args: argparse.Namespace) -> int:
+    return interactive.link_cli()
 
 
 def cmd_onboarding(args: argparse.Namespace) -> int:
@@ -388,8 +404,16 @@ def cmd_hook(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="promptlings",
-                                description="Pixel companions that grow with your token usage.")
+    p = argparse.ArgumentParser(
+        prog="promptlings", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Pixel companions that grow with your Claude / Codex token usage.",
+        epilog="""examples:
+  promptlings                   your creature (or hatch one, guided)
+  promptlings tree              skill tree and next unlocks
+  promptlings wild              practice battle
+  promptlings fight mira        challenge a coworker
+  promptlings inbox             answer challenges
+  promptlings link              use `promptlings` from any shell""")
     sub = p.add_subparsers(dest="command", metavar="command")
 
     s = sub.add_parser("status", help="level, stats and next unlock")
@@ -400,15 +424,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--emoji", action="store_true", help="include a sprite preview of each")
     s.set_defaults(func=cmd_species)
 
-    s = sub.add_parser("hatch", help="hatch a starter (onboarding)")
-    s.add_argument("species", choices=sorted(content.SPECIES), type=str.lower)
-    s.add_argument("--name", required=True)
+    s = sub.add_parser("hatch", help="hatch a starter (no arguments: guided)")
+    s.add_argument("species", nargs="?", choices=sorted(content.SPECIES), type=str.lower)
+    s.add_argument("--name")
     s.set_defaults(func=cmd_hatch)
+
+    sub.add_parser("link", help="make `promptlings` available in every shell (~/.local/bin)").set_defaults(
+        func=cmd_link, skip_scan=True)
 
     sub.add_parser("seal", help="finish onboarding: make the look final").set_defaults(func=cmd_seal)
 
     s = sub.add_parser("reset", help="release your Promptling and start onboarding again")
-    s.add_argument("--yes", action="store_true", help="confirm")
+    s.add_argument("--yes", action="store_true", help="skip the confirmation question")
     s.set_defaults(func=cmd_reset)
 
     s = sub.add_parser("onboarding", help="onboarding status")
@@ -482,8 +509,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):
-        parser.print_help()
-        return 0
+        return interactive.home_screen(_scan_and_unlock())
     if getattr(args, "skip_scan", False):
         return args.func(args)
     args.ledger = _scan_and_unlock()
