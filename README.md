@@ -78,6 +78,28 @@ Say "Not now" and you'll be asked again next session. Changed your mind later? *
 
 After that, just ask: *"show my promptling"*, *"what's my next unlock?"*, *"fight a wild one"*. Or use the terminal: just type `promptlings` (see above).
 
+## The app
+
+Ask your agent to *"open my promptling app"*, or run **`promptlings gui`**. It's a little game app in your browser:
+
+- **Home:** your creature, animated, with level, stats and record.
+- **Onboarding:** pick a starter, name it, design its look with a live preview and a pixel-paint editor.
+- **Skills:** the skill tree as a graph, with your battle loadout.
+- **Usage:** charts of your token usage.
+- **Arena:** challenge coworkers, accept or decline with one click.
+- **Battles:** animated replays of past fights.
+
+**It works from anywhere without settings.** `promptlings gui` returns immediately, keeps the app running in the background, and works out how your phone can reach it. It prints a QR code to scan (in Claude Code it appears right in the chat):
+
+| You're on | It uses |
+|---|---|
+| a laptop / desktop | your browser, plus a QR code for phones on the same Wi-Fi |
+| GitHub Codespaces / Gitpod | their private forwarded HTTPS address |
+| a cloud machine with Tailscale | the private Tailscale address |
+| any other cloud machine | a temporary HTTPS tunnel (protected by a secret token in the link) |
+
+It stops by itself after 30 idle minutes (`promptlings gui --stop` stops it now). `promptlings gui --share local` keeps it on this machine only.
+
 ## Play with your coworkers
 
 The arena is a meeting point your team already controls. Nothing is published to the internet, and access is whatever your git host or file share allows.

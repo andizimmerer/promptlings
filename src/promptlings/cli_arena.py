@@ -30,17 +30,20 @@ def _ledger(args: argparse.Namespace) -> dict:
 
 
 def _me(args: argparse.Namespace, handle: str) -> tuple[dict, dict, dict]:
+    return me(_ledger(args), handle)
+
+
+def me(ledger: dict, handle: str) -> tuple[dict, dict, dict]:
     """(state, snapshot, card) stamped with the arena handle."""
     st = state.load()
     if st is None:
         raise ArenaError("no Promptling hatched yet; run `promptlings hatch` first")
-    ledger = _ledger(args)
     snap = dict(state.snapshot(st, ledger), trainer=handle)
     card = dict(state.public_card(st, ledger), trainer=handle)
     return st, snap, card
 
 
-def _open_arena() -> tuple[Config, Arena]:
+def open_arena() -> tuple[Config, Arena]:
     cfg = Config.load()
     if cfg is None:
         raise ArenaError("arena not set up; run `promptlings arena setup --git URL` or `--dir PATH`")
@@ -116,44 +119,63 @@ def _report(st: dict, ch: arena.Challenge, handle: str) -> str:
 # ---- handlers ------------------------------------------------------------
 
 
-def cmd_setup(args: argparse.Namespace) -> int:
-    handle = arena.validate_handle(args.handle or _default_handle())
-    every = max(30, args.sync_interval)
-    if args.git:
-        cfg = Config("git", args.git, handle, every)
-    else:
-        folder = Path(args.dir).expanduser().resolve()
+def setup(git: Optional[str] = None, folder: Optional[str] = None, handle: Optional[str] = None,
+          every: int = autosync.DEFAULT_INTERVAL) -> Config:
+    """Connect to a team git repo or shared folder and save the arena config."""
+    handle = arena.validate_handle(handle or default_handle())
+    every = max(30, every)
+    if git:
+        cfg = Config("git", git, handle, every)
+    elif folder:
+        path = Path(folder).expanduser().resolve()
         for d in arena.DIRS:
-            (folder / d).mkdir(parents=True, exist_ok=True)
-        cfg = Config("dir", str(folder), handle, every)
+            (path / d).mkdir(parents=True, exist_ok=True)
+        cfg = Config("dir", str(path), handle, every)
+    else:
+        raise ArenaError("give a git URL or a shared folder")
     arena.open_transport(cfg).pull()
     cfg.save()
+    return cfg
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    cfg = setup(args.git, args.dir, args.handle, args.sync_interval)
+    handle, every = cfg.handle, cfg.sync_interval
     print(f"Arena ready ({cfg.transport}: {cfg.location}) as '{handle}'. It syncs automatically in "
           f"the background (every {every // 60} min while you work); `promptlings arena sync` forces one now.")
     return 0
 
 
-def _default_handle() -> str:
+def default_handle() -> str:
     st = state.load()
     raw = (st or {}).get("handle") or state.default_handle()
     return re.sub(r"[^a-z0-9_-]", "", raw.lower())[:32] or "trainer"
 
 
+def sync(ledger: dict) -> tuple[list[str], list[arena.Challenge]]:
+    """Sync now: (news about finished challenges, incoming challenges waiting for an answer).
+
+    Raises ``autosync.Busy`` when another sync holds the lock.
+    """
+    cfg, ar = open_arena()
+    st, _, card = me(ledger, cfg.handle)
+    with autosync.lock():
+        done = ar.sync(card)
+    news = [_report(st, ch, cfg.handle) for ch in done]
+    waiting = [c for c in ar.mine() if c.status == "pending" and c.defender == cfg.handle]
+    return news, waiting
+
+
 def cmd_sync(args: argparse.Namespace) -> int:
-    cfg, ar = _open_arena()
-    st, _, card = _me(args, cfg.handle)
     try:
-        with autosync.lock():
-            done = ar.sync(card)
+        news, waiting = sync(_ledger(args))
     except autosync.Busy:
         if not args.background:
             print("Another sync is running right now; try again in a moment.")
         return 0
-    news = [_report(st, ch, cfg.handle) for ch in done]
     if args.background:  # announced by the next hook run instead
         autosync.push_news(news)
         return 0
-    waiting = [c for c in ar.mine() if c.status == "pending" and c.defender == cfg.handle]
     print("\n".join(news) if news else "Synced. No new results.")
     if waiting:
         print(f"{len(waiting)} challenge(s) waiting in your inbox: `promptlings arena inbox`.")
@@ -161,7 +183,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    _, ar = _open_arena()
+    _, ar = open_arena()
     ar.transport.pull()
     cards = ar.trainers()
     if not cards:
@@ -178,7 +200,7 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def cmd_scout(args: argparse.Namespace) -> int:
-    _, ar = _open_arena()
+    _, ar = open_arena()
     ar.transport.pull()
     card = ar.trainers().get(args.handle)
     if card is None:
@@ -196,19 +218,24 @@ def cmd_scout(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_challenge(args: argparse.Namespace) -> int:
-    cfg, ar = _open_arena()
-    _, snap, card = _me(args, cfg.handle)
+def challenge(ledger: dict, target: str, message: str = "") -> arena.Challenge:
+    cfg, ar = open_arena()
+    _, snap, card = me(ledger, cfg.handle)
     ar.transport.pull()
-    ch = ar.challenge(args.handle, args.message or "", snap, card)
-    ar.transport.push(f"promptlings: {cfg.handle} challenges {args.handle}")
+    ch = ar.challenge(target, message, snap, card)
+    ar.transport.push(f"promptlings: {cfg.handle} challenges {target}")
+    return ch
+
+
+def cmd_challenge(args: argparse.Namespace) -> int:
+    ch = challenge(_ledger(args), args.handle, args.message or "")
     print(f"Challenge {ch.id} sent to {args.handle}. Your creature is sealed (commitment "
           f"{ch.data['commitment'][:12]}…). It expires in {arena.CHALLENGE_TTL.days} days.")
     return 0
 
 
 def cmd_inbox(args: argparse.Namespace) -> int:
-    cfg, ar = _open_arena()
+    cfg, ar = open_arena()
     ar.transport.pull()
     mine = ar.mine()
     incoming = [c for c in mine if c.defender == cfg.handle and c.status == "pending"]
@@ -245,28 +272,38 @@ def _answer_interactively(args: argparse.Namespace, incoming: list) -> int:
     return 0
 
 
-def cmd_accept(args: argparse.Namespace) -> int:
-    cfg, ar = _open_arena()
-    _, snap, _ = _me(args, cfg.handle)
+def accept(ledger: dict, cid: str) -> arena.Challenge:
+    cfg, ar = open_arena()
+    _, snap, _ = me(ledger, cfg.handle)
     ar.transport.pull()
-    ch = ar.accept(args.id, snap)
+    ch = ar.accept(cid, snap)
     ar.transport.push(f"promptlings: {cfg.handle} accepts {ch.id}")
+    return ch
+
+
+def decline(cid: str) -> arena.Challenge:
+    cfg, ar = open_arena()
+    ar.transport.pull()
+    ch = ar.decline(cid)
+    ar.transport.push(f"promptlings: {cfg.handle} declines {ch.id}")
+    return ch
+
+
+def cmd_accept(args: argparse.Namespace) -> int:
+    ch = accept(_ledger(args), args.id)
     print(f"Accepted! The battle resolves automatically once {ch.challenger}'s Promptling syncs and "
           f"reveals itself (they forfeit after {arena.REVEAL_TTL.days} days). You'll be told the result.")
     return 0
 
 
 def cmd_decline(args: argparse.Namespace) -> int:
-    cfg, ar = _open_arena()
-    ar.transport.pull()
-    ch = ar.decline(args.id)
-    ar.transport.push(f"promptlings: {cfg.handle} declines {ch.id}")
+    ch = decline(args.id)
     print(f"Declined challenge {ch.id} from {ch.challenger}.")
     return 0
 
 
 def cmd_history(args: argparse.Namespace) -> int:
-    cfg, ar = _open_arena()
+    cfg, ar = open_arena()
     ar.transport.pull()
     mine = sorted(ar.mine(), key=lambda c: c.created, reverse=True)
     if not mine:
@@ -285,13 +322,13 @@ def cmd_history(args: argparse.Namespace) -> int:
     return 0
 
 
-def _load_fight(fid: str) -> dict:
+def load_fight(fid: str) -> dict:
     if WILD_ID_RE.match(fid):
-        data = arena.read_json(paths.home() / "battles" / f"{fid}.json")
+        data = arena.read_json(wild_dir() / f"{fid}.json")
         if data is None:
             raise ArenaError(f"no practice battle {fid!r}")
         return data
-    _, ar = _open_arena()
+    _, ar = open_arena()
     rec = ar.battle_record(fid)
     if rec is None:
         raise ArenaError(f"no battle record for {fid!r} (try `promptlings arena sync`)")
@@ -301,7 +338,7 @@ def _load_fight(fid: str) -> dict:
 
 
 def cmd_replay(args: argparse.Namespace) -> int:
-    fight = _load_fight(args.id)
+    fight = load_fight(args.id)
     path = write_replay(args.id, fight)
     if path is None:
         print("Replay renderer unavailable; here is the play-by-play:\n" + _play_by_play(fight))
@@ -319,18 +356,28 @@ def cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_wild(args: argparse.Namespace) -> int:
+def wild_dir() -> Path:
+    return paths.home() / "battles"
+
+
+def wild(ledger: dict, level: Optional[int] = None) -> tuple[str, dict]:
+    """Fight (and save) a practice battle; returns (battle id, battle)."""
     st = state.load()
     if st is None:
         raise ArenaError("no Promptling hatched yet; run `promptlings hatch` first")
-    mine = state.snapshot(st, _ledger(args))
+    mine = state.snapshot(st, ledger)
     seed = secrets.token_hex(4)
-    foe = battle.wild_opponent(args.level or mine["level"], seed)
+    foe = battle.wild_opponent(level or mine["level"], seed)
     fight = battle.simulate(mine, foe, seed)
     fid = f"wild-{seed}"
-    record = paths.home() / "battles" / f"{fid}.json"
+    record = wild_dir() / f"{fid}.json"
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text(json.dumps(fight, indent=1, ensure_ascii=False), encoding="utf-8")
+    return fid, fight
+
+
+def cmd_wild(args: argparse.Namespace) -> int:
+    fid, fight = wild(_ledger(args), args.level)
     print(_play_by_play(fight))
     path = write_replay(fid, fight)
     print(f"\nPractice only — form unchanged. Replay: {path or f'promptlings replay {fid}'}")

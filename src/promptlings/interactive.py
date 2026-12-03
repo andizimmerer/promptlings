@@ -182,6 +182,7 @@ TIPS = "\n".join(f"  {cmd:<28} {dim(what)}" for cmd, what in (
     ("promptlings fight <coworker>", "challenge someone in the arena"),
     ("promptlings inbox", "answer challenges"),
     ("promptlings usage", "token usage per model"),
+    ("promptlings gui", "the full app in your browser"),
     ("promptlings --help", "everything else"),
 ))
 

@@ -149,6 +149,20 @@ def customize(st: dict, name: Optional[str] = None, primary: Optional[str] = Non
     """
     if is_sealed(st):
         raise ValueError(f"{st['name']}'s look is final. `promptlings reset` releases it and starts over")
+    apply_customization(st, name=name, primary=primary, secondary=secondary, accent=accent,
+                        eyes_color=eyes_color, eyes=eyes, add=add, remove=remove, reset=reset,
+                        description=description, paint=paint, clear_paint=clear_paint)
+    save(st)
+    return st
+
+
+def apply_customization(st: dict, name: Optional[str] = None, primary: Optional[str] = None,
+                        secondary: Optional[str] = None, accent: Optional[str] = None,
+                        eyes_color: Optional[str] = None, eyes: Optional[str] = None,
+                        add: Sequence[str] = (), remove: Sequence[str] = (), reset: bool = False,
+                        description: Optional[str] = None, paint: Optional[dict] = None,
+                        clear_paint: bool = False) -> dict:
+    """``customize`` without the seal check and without saving (used for previews)."""
     colors = {k: parse_color(v) for k, v in
               zip(_PALETTE_KEYS, (primary, secondary, accent, eyes_color)) if v}
     if eyes is not None and eyes not in content.EYE_STYLES:
@@ -178,7 +192,6 @@ def customize(st: dict, name: Optional[str] = None, primary: Optional[str] = Non
         slot = content.ACCESSORIES[acc]
         worn = [a for a in worn if content.ACCESSORIES[a] != slot] + [acc]
     st["accessories"] = worn
-    save(st)
     return st
 
 

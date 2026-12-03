@@ -106,6 +106,11 @@ def push_news(lines: list[str]) -> None:
     _write_json(path, {"items": items + lines})
 
 
+def peek_news() -> list[str]:
+    """Queued news without consuming it (the next hook run still announces it)."""
+    return [str(x) for x in (read_json(_file("arena-news.json")) or {}).get("items", [])]
+
+
 def pop_news() -> list[str]:
     path = _file("arena-news.json")
     items = (read_json(path) or {}).get("items", [])

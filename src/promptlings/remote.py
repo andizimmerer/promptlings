@@ -165,7 +165,9 @@ def tunnel_route(port: int, popen: Callable = subprocess.Popen) -> Route:
 # ---- choosing ------------------------------------------------------------------
 
 
-def _headless(env: dict) -> bool:
+def headless(env: Optional[dict] = None) -> bool:
+    """True on machines without a local browser (SSH sessions, servers)."""
+    env = os.environ if env is None else env
     if env.get("SSH_CONNECTION") or env.get("SSH_TTY"):
         return True
     return os.name == "posix" and not env.get("DISPLAY") and not env.get("WAYLAND_DISPLAY") \
@@ -187,7 +189,7 @@ def plan(mode: str, env: Optional[dict] = None) -> Tuple[str, str]:
             mode = "cloud"
         elif tailscale_ip():
             mode = "tailscale"
-        elif not _headless(env):
+        elif not headless(env):
             mode = "lan" if lan_ip() else "local"
         else:
             mode = "tunnel" if any(shutil.which(tool) for tool, _, _ in _TUNNELS) else "local"

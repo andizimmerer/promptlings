@@ -396,6 +396,19 @@ def cmd_statusline(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gui(args: argparse.Namespace) -> int:
+    from promptlings.gui import launcher
+
+    return launcher.main(args.share, args.port, foreground=args.foreground, open_browser=not args.no_open,
+                         as_json=args.json, do_stop=args.stop, quiet=args.quiet)
+
+
+def remote_modes() -> tuple[str, ...]:
+    from promptlings import remote
+
+    return remote.MODES
+
+
 def cmd_hook(args: argparse.Namespace) -> int:
     return hooks.run(args.event, args.format)
 
@@ -479,6 +492,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_loadout)
 
     sub.add_parser("statusline", help="one-line status for a statusLine").set_defaults(func=cmd_statusline)
+
+    s = sub.add_parser("gui", help="open the Promptlings app in your browser (or on your phone)")
+    s.add_argument("--share", choices=remote_modes(), default="auto",
+                   help="override how it is reached: local, lan (same Wi-Fi), tailscale, "
+                        "tunnel (temporary PUBLIC https link); default auto picks for you")
+    s.add_argument("--lan", dest="share", action="store_const", const="lan", help="same as --share lan")
+    s.add_argument("--port", type=int, default=0, help="port to listen on (default: a free one)")
+    s.add_argument("--no-open", action="store_true", help="don't open a browser")
+    s.add_argument("--json", action="store_true", help="print the server info as JSON")
+    s.add_argument("--foreground", action="store_true", help="run in this terminal (Ctrl-C stops)")
+    s.add_argument("--stop", action="store_true", help="stop the background server")
+    s.add_argument("--quiet", action="store_true", help=argparse.SUPPRESS)
+    s.set_defaults(func=cmd_gui, skip_scan=True)
 
     s = sub.add_parser("hook", help="integration hooks")
     s.add_argument("event", choices=("session-start", "prompt-submit", "post-tool"))
