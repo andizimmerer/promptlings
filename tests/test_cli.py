@@ -153,12 +153,36 @@ class HookArtTest(unittest.TestCase):
         root = Path(self.tmp.name)
         self.env = mock.patch.dict(os.environ, {"PROMPTLINGS_HOME": str(root / "home"),
                                                 "CLAUDE_CONFIG_DIR": str(root / "claude"),
-                                                "CODEX_HOME": str(root / "codex")})
+                                                "CODEX_HOME": str(root / "codex"),
+                                                "PROMPTLINGS_SURFACE": "terminal"})
         self.env.start()
 
     def tearDown(self) -> None:
         self.env.stop()
         self.tmp.cleanup()
+
+    def test_ide_detection(self) -> None:
+        from promptlings.hooks import in_ide
+
+        self.assertTrue(in_ide({"CLAUDE_CODE_ENTRYPOINT": "claude-vscode"}))
+        self.assertTrue(in_ide({"VSCODE_PID": "42"}))  # spawned by the extension host
+        self.assertFalse(in_ide({"VSCODE_PID": "42", "TERM_PROGRAM": "vscode"}))  # integrated terminal
+        self.assertFalse(in_ide({"CLAUDE_CODE_ENTRYPOINT": "cli"}))
+        self.assertTrue(in_ide({"PROMPTLINGS_SURFACE": "ide"}))
+        self.assertFalse(in_ide({"PROMPTLINGS_SURFACE": "terminal", "VSCODE_PID": "1"}))
+
+    def test_ide_onboarding_goes_through_the_app(self) -> None:
+        with mock.patch.dict(os.environ, {"PROMPTLINGS_SURFACE": "ide"}):
+            start = json.loads(run("hook", "session-start")[1])
+            self.assertNotIn("\x1b[", start["systemMessage"])
+            self.assertLess(len(start["systemMessage"].splitlines()), 3)
+            ctx = start["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("promptlings gui", ctx)
+            self.assertIn("QR code", ctx)
+            self.assertNotIn("AskUserQuestion", ctx)
+            out = self.hook("prompt-submit", {"session_id": "s1", "prompt": "hatch!"})
+            self.assertNotIn("\x1b[", out["systemMessage"])
+            self.assertIn("promptlings gui", out["hookSpecificOutput"]["additionalContext"])
 
     def hook(self, event: str, payload: dict) -> dict:
         with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):

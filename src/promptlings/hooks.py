@@ -22,9 +22,27 @@ _GREETED_MARKER = ".greeted"
 RESET = "\x1b[0m"
 
 
+def in_ide(env: Optional[dict] = None) -> bool:
+    """True when the agent runs in an IDE chat panel (VS Code extensions), not a terminal.
+
+    Those panels don't show hook art, so everything visual moves to the app.
+    ``PROMPTLINGS_SURFACE=ide|terminal`` overrides the guess.
+    """
+    env = os.environ if env is None else env
+    forced = env.get("PROMPTLINGS_SURFACE", "").lower()
+    if forced in ("ide", "terminal"):
+        return forced == "ide"
+    if "vscode" in env.get("CLAUDE_CODE_ENTRYPOINT", "") or "vscode" in env.get("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", ""):
+        return True
+    # the extension host passes VSCODE_* on; the integrated terminal also sets TERM_PROGRAM=vscode
+    from_vscode = any(env.get(k) for k in ("VSCODE_PID", "VSCODE_IPC_HOOK", "VSCODE_CWD", "VSCODE_IPC_HOOK_CLI"))
+    return from_vscode and env.get("TERM_PROGRAM") != "vscode"
+
+
 def use_color() -> bool:
-    """ANSI colors in hook messages; PROMPTLINGS_HOOK_COLOR=0 or NO_COLOR turns them off."""
-    return os.environ.get("PROMPTLINGS_HOOK_COLOR", "1") != "0" and "NO_COLOR" not in os.environ
+    """ANSI colors in hook messages; PROMPTLINGS_HOOK_COLOR=0 or NO_COLOR turns them off (so do IDE panels)."""
+    return (os.environ.get("PROMPTLINGS_HOOK_COLOR", "1") != "0" and "NO_COLOR" not in os.environ
+            and not in_ide())
 
 
 def _paint(text: str, rgb: tuple, bold: bool = False) -> str:
@@ -211,6 +229,8 @@ def daily_greeting(st: dict, ledger: dict) -> Optional[str]:
     sp = state.species_of(st)
     rec = st.get("record", {})
     nxt = state.next_unlock(st, ledger)
+    if in_ide():
+        return f"{elements.ELEMENT_EMOJI.get(sp.element, '')} {st['name']} the {sp.name} · Lv {state.level(st, ledger)}"
     text = [
         _paint(f"{st['name']} the {sp.name}", GOLD, bold=True),
         f"Lv {state.level(st, ledger)} · {sp.element} · {rec.get('wins', 0)}W-{rec.get('losses', 0)}L",
@@ -240,10 +260,33 @@ def _steps(fmt: str) -> str:
             "in / Change something); 6) run `promptlings seal`; 7) if `seal` reports earned upgrades, let the user pick ONE to learn first (ask with the skill names, kinds and a few words each; options are only the ready skills plus 'Later'), run `promptlings learn <id>`, and mention `promptlings learn` for the rest. Never pick for them. Then continue with the user's request.")
 
 
+IDE_ONBOARDING = (
+    "This chat panel can't show Promptlings pixel art, so hatching happens in the Promptlings app. "
+    "Before anything else: run `promptlings gui` (it starts in about a second, opens the app in the browser "
+    "on this computer at the hatching screen, and prints the link plus a QR code for phones). Then reply with "
+    "one short excited sentence, the link as a markdown link, and the QR code from the output copied exactly "
+    "into a ```text code block (\"scan with your phone\"; skip the QR if the output has none). "
+    "Don't ask the starter questions in chat: the app does picking, naming, the look and the first upgrades. "
+    "Then continue with the user's request. If they say 'not now', drop it; if 'never', run "
+    "`promptlings onboarding --never`.")
+
+
+def ide_onboarding(st: Optional[dict] = None) -> tuple[str, str]:
+    """Onboarding for IDE chat panels: a plain line for the user, the app link via the agent."""
+    if st is None:
+        return ("🥚 A Promptling egg is about to hatch! Send any message (try: hatch!) to open it.",
+                "PROMPTLINGS ONBOARDING (first run, IDE): " + IDE_ONBOARDING)
+    return (f"🥚 {st['name']} is still half in its shell! Send any message to finish in the app.",
+            f"PROMPTLINGS ONBOARDING (unfinished, IDE): {st['name']} hatched but its look isn't final. "
+            + IDE_ONBOARDING)
+
+
 def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple[str, str]]:
     """Session start: the egg banner plus agent instructions, or None if declined."""
     if resume is None and (home() / _DECLINED_MARKER).exists():
         return None
+    if in_ide():
+        return ide_onboarding(resume)
     if resume is not None:
         sp = state.species_of(resume)
         banner = egg_banner([f"{resume['name'].upper()} IS STILL", "HALF IN ITS SHELL!"], [
@@ -281,6 +324,8 @@ def starter_gallery(fmt: str, session: str) -> Optional[tuple[str, str]]:
     """First prompt of a session without a creature: all six starters in color, instantly."""
     if (home() / _DECLINED_MARKER).exists() or not _once_per_session("gallery", session):
         return None
+    if in_ide():
+        return ide_onboarding()
     try:
         from promptlings.render import blocks
     except ImportError:
@@ -332,6 +377,11 @@ def app_card() -> Optional[tuple[str, str]]:
     note = str(info.get("note") or "")
     if note:
         lines += ["", _paint(note, (255, 120, 80), bold=True) if info.get("private") is False else note]
+    if in_ide():
+        return ("", "The Promptlings app is running. This chat panel doesn't show hook output, so give the user "
+                    f"the link as a markdown link ({url})" + (" and the QR code from the command output in a "
+                    "```text code block for their phone" if info.get("kind") != "local" else "") + ". It stops by "
+                    "itself after 30 idle minutes.")
     return ("\n".join(lines) + "\n",
             "The Promptlings app is running; the user sees its link and QR code. Don't repeat the link "
             "unless asked; it stops by itself after 30 idle minutes (`promptlings gui --stop` stops it now).")
@@ -349,6 +399,9 @@ def after_tool(payload: dict) -> Optional[tuple[str, str]]:
     st = state.load() if headline else None
     if st is None:
         return None
+    if in_ide():
+        return ("", "This chat panel can't show Promptlings art. Don't paste sprites; to see the creature, the "
+                    "user can open the app (`promptlings gui`, then share the link).")
     card = creature_card(st, usage.scan(save=False), headline)
     return card, "The user can see the creature in color now; don't paste any art."
 
@@ -394,7 +447,7 @@ def _messages(event: str, fmt: str, payload: dict) -> Optional[tuple[str, str]]:
         return None  # stay silent on ordinary prompts
     context = " ".join(([f"Promptlings news: {'; '.join(news)}. {ready_context(st, ledger)}"
                          + (" Tell the user about the new upgrade in one line at the start of your reply."
-                            if fmt != "json" else "")] if news else []) + arena_agent)
+                            if fmt != "json" or in_ide() else "")] if news else []) + arena_agent)
     return "\n".join(([upgrade_banner(news)] if news else []) + arena_user), context
 
 

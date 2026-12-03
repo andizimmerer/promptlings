@@ -21,6 +21,6 @@ Everything goes through the `promptlings` command, which needs only Python 3. If
 
 ## The app
 
-If the user wants "the app", a GUI, to see it on their phone, to paint or to browse battles, run `promptlings gui` (it returns immediately and keeps running in the background). The hook shows the user the link and a QR code for their phone, so don't paste them again. It picks how a phone can reach it automatically (cloud dev box, Tailscale, local Wi-Fi or a temporary tunnel) and stops itself after 30 idle minutes.
+If the user wants "the app", a GUI, to see it on their phone, to paint or to browse battles, run `promptlings gui` (it returns immediately and keeps running in the background). In Claude Code's terminal the hook shows the user the link and a QR code, so don't paste them again. In an IDE chat panel (VS Code) or any agent without hooks, give the link as a markdown link and copy the QR code from the output into a ```text code block. In IDE panels, prefer the app for showing the creature at all, since pixel art doesn't render there. It picks how a phone can reach it automatically (cloud dev box, Tailscale, local Wi-Fi or a temporary tunnel) and stops itself after 30 idle minutes.
 
 Keep it playful and short. Never invent numbers; only report what the CLI printed.

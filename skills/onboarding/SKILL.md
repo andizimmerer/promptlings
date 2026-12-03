@@ -12,6 +12,8 @@ Everything goes through the `promptlings` command, which needs only Python 3. If
 
 **Art:** in Claude Code, Promptlings hooks draw the creature in color whenever you run `promptlings show`, `hatch`, `customize` or `seal`, so never paste sprites yourself. In other agents, paste the output of `promptlings show --format emoji` inside a fenced code block. Tables and text output are often collapsed in the UI, so copy what matters into your reply.
 
+**In an IDE chat panel** (VS Code extensions of Codex or Claude Code), where pixel art can't show, or when the hook context says "IDE": don't run the steps below in chat. Run `promptlings gui` (it opens the app at the hatching screen in the browser and prints a link and a QR code), then reply with one short sentence, the link as a markdown link, and the QR code copied exactly into a ```text code block for phones. The app handles picking, naming, the look and the first upgrades.
+
 The look is chosen **once**. After `promptlings seal` it is final, and only `promptlings reset` (the **reset** skill) starts over. Keep the whole flow quick and playful (a minute or two), then get back to what the user originally asked.
 
 ## 1. Pick a starter
