@@ -72,7 +72,7 @@ There is nothing to set up by hand. The **first time you start a session** after
 
 1. **Pick a starter** from the six, shown with sprite previews.
 2. **Name it.**
-3. **Describe its look in your own words**: *"lavender with a red lightning scar, sleepy eyes and a tiny top hat"*. Presets cover colors, eyes and accessories. Anything else (scars, freckles, a mustache…) the agent paints onto the sprite pixel by pixel.
+3. **Describe its look in your own words**: *"lavender with a red lightning scar, sleepy eyes and a tiny top hat"*. Presets cover colors, eyes and accessories. Anything else (scars, freckles, a mustache…) gets painted onto the sprite pixel by pixel: by the agent in a chat, and in the app or the terminal wizard by your local Claude Code or Codex CLI (`claude -p` with a small model and no tools, or `codex exec`). That takes a few seconds and uses a few tokens. `PROMPTLINGS_PAINTER=claude|codex|off` picks the painter.
 4. **Lock it in.** From then on it looks the way it looks.
 5. **Pick your first upgrades.** Your last 14 days of prompting count, so you usually start with a few skills *earned*. Nothing is learned automatically: you choose which to learn, one at a time.
 

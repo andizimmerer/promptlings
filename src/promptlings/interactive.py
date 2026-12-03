@@ -135,22 +135,39 @@ def _describe(st: dict, ledger: dict) -> bool:
             try:
                 state.customize(st, primary=meant.colors.get("primary"), secondary=meant.colors.get("secondary"),
                                 accent=meant.colors.get("accent"), eyes_color=meant.colors.get("eyes"),
-                                eyes=meant.eyes, add=meant.accessories, name=meant.name, description=words)
+                                eyes=meant.eyes, add=meant.accessories, name=meant.name, description=words,
+                                clear_paint=True)
             except ValueError as e:
                 print(f"Couldn't apply that: {e}")
                 continue
-            print(f"\n{creature_card(st, ledger, 'NEW LOOK!')}\n")
+            note = _auto_paint(st, meant.leftover) if meant.leftover else ""
+            print(f"\n{creature_card(st, ledger, 'NEW LOOK!')}\n")  # once, with the painted details
             if meant.applied():
                 print(dim(f"Applied: {', '.join(meant.applied())}"))
-            if meant.leftover:
-                print(dim(f"Details like \"{meant.leftover}\" need hand-painting: ask your agent "
-                          "(it can paint pixels) or use `promptlings customize --paint`."))
+            if note:
+                print(dim(note))
         answer = ask("Lock it in? Its look is final afterwards. (Y = lock in, c = change)", "Y")
         if answer is None:
             return False
         if not answer.lower().startswith("c"):
             state.seal(st)
             return True
+
+
+def _auto_paint(st: dict, details: str) -> str:
+    """Paint what presets can't express with the local Claude Code / Codex CLI; a note for the user."""
+    from promptlings import painter
+
+    tool = painter.backend()
+    if tool is None:
+        return (f"Details like \"{details}\" need hand-painting: ask your agent "
+                "(it can paint pixels) or use `promptlings customize --paint`.")
+    print(dim(f"{tool.capitalize()} is painting \"{details}\"... (a few seconds)"), flush=True)
+    try:
+        state.customize(st, paint=painter.paint(state.appearance(st), details, tool))
+    except (painter.PaintError, ValueError) as e:
+        return f"Couldn't paint \"{details}\" automatically ({e}). Try `promptlings customize --paint`."
+    return f"Painted: {details}"
 
 
 def wizard(ledger: dict, st: Optional[dict] = None) -> int:

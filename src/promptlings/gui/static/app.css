@@ -611,3 +611,6 @@ details.box > .box-body { padding: 0 1rem 1rem; }
 .qr-url { font-family: var(--font-mono, monospace); font-size: .8rem; overflow-wrap: anywhere; }
 .qr-warn { color: var(--bad, #ff7850); font-weight: 700; margin: 0; }
 @media (max-width: 700px) { .qr-card { display: none; } }
+
+.painting-dot { width: 12px; height: 12px; border: 2px solid var(--gold); border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .painting-dot { animation: none; } }

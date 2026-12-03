@@ -208,6 +208,7 @@ ROUTES: dict[tuple[str, str], Callable[[App, dict], object]] = {
     ("POST", "/api/preview"): App.preview,
     ("POST", "/api/hatch"): App.hatch,
     ("POST", "/api/customize"): App.customize,
+    ("POST", "/api/paint"): App.paint,
     ("POST", "/api/seal"): App.seal,
     ("POST", "/api/reset"): App.reset,
     ("POST", "/api/loadout"): App.loadout,

@@ -139,6 +139,9 @@ function stepLook(ctx, wiz, go) {
   const s = starterById(ctx, creature.species);
   const look = { description: creature.description || "", colors: {}, eyes: null, acc: {}, paint: { ...creature.appearance.paint } };
   let latest = null; // last preview result
+  const painterName = opts.painter === "codex" ? "Codex" : opts.painter === "claude" ? "Claude" : null;
+  const auto = { details: "", keys: [], seq: 0, busy: false, error: "", timer: null }; // automatic painting
+  let resumed = Object.keys(look.paint).length > 0; // reopened with paint: its details are painted already
 
   const stage = new Creature({ sprite: creature.sprite, element: s.element, color: s.element_color, size: 224, label: creature.name });
   const applied = h("div", { class: "row" });
@@ -156,14 +159,72 @@ function stepLook(ctx, wiz, go) {
     stage.setSprite(res.sprite);
     fill(applied, h("span", { class: "label" }, "Applied:"),
       res.applied.length ? res.applied.map((a) => h("span", { class: "tag tag-ok" }, a)) : h("span", { class: "dim" }, "nothing yet"));
-    clear(leftover);
-    if (res.leftover) {
-      leftover.append(h("span", { class: "label" }, "Not covered:"), h("span", { class: "tag tag-todo" }, res.leftover),
-        h("span", { class: "dim" }, "paint it below!"));
+    if (resumed) {
+      resumed = false;
+      if (res.leftover) { auto.details = res.leftover; auto.keys = Object.keys(look.paint); }
     }
+    if (painterName && (res.leftover || "") !== auto.details && !auto.busy) {
+      clearTimeout(auto.timer);
+      if (!res.leftover) { dropAutoPaint(); preview(); }
+      else auto.timer = setTimeout(() => autoPaint(res.leftover), 1200); // wait until typing pauses
+    }
+    drawLeftover();
     syncChips();
     editor.setBase(decodeSprite(res.base)[0]);
   };
+
+  function drawLeftover() {
+    clear(leftover);
+    const left = latest && latest.leftover;
+    if (!left) return;
+    if (!painterName) {
+      leftover.append(h("span", { class: "label" }, "Not covered:"), h("span", { class: "tag tag-todo" }, left),
+        h("span", { class: "dim" }, "paint it below! (Claude Code or Codex on this computer would paint it for you)"));
+    } else if (auto.busy || auto.timer && left !== auto.details) {
+      leftover.append(h("span", { class: "label" }, "Painting:"), h("span", { class: "tag tag-todo" }, left),
+        h("span", { class: "painting-dot", "aria-hidden": "true" }), h("span", { class: "dim" }, `${painterName} is painting it…`));
+    } else if (auto.error && left === auto.details) {
+      leftover.append(h("span", { class: "label" }, "Not painted:"), h("span", { class: "tag tag-todo" }, left),
+        h("span", { class: "dim" }, auto.error), repaintButton("Try again"));
+    } else if (left === auto.details) {
+      leftover.append(h("span", { class: "label" }, "Painted:"), h("span", { class: "tag tag-ok" }, left), repaintButton("Repaint"));
+    }
+  }
+
+  function repaintButton(label) {
+    return h("button", { class: "btn btn-ghost btn-small", onclick: () => autoPaint(latest.leftover) }, label);
+  }
+
+  function dropAutoPaint() {
+    for (const k of auto.keys) delete look.paint[k];
+    auto.keys = [];
+    auto.details = "";
+    auto.error = "";
+  }
+
+  async function autoPaint(details) {
+    clearTimeout(auto.timer);
+    auto.timer = null;
+    const seq = ++auto.seq;
+    auto.busy = true;
+    drawLeftover();
+    try {
+      const res = await post("/api/paint", { ...spec(), details });
+      if (seq !== auto.seq) return;
+      dropAutoPaint(); // replace the previous automatic pixels, keep hand-painted ones
+      Object.assign(look.paint, res.paint);
+      auto.keys = Object.keys(res.paint);
+      auto.details = details;
+      toast(`${painterName} painted “${details}”.`, "good");
+    } catch (e) {
+      if (seq !== auto.seq) return;
+      auto.details = details;
+      auto.error = e.message;
+    } finally {
+      if (seq === auto.seq) auto.busy = false;
+    }
+    preview();
+  }
 
   const preview = debounce(async () => {
     try { showResult(await post("/api/preview", spec())); } catch (e) { toast(e.message, "bad"); }
@@ -239,6 +300,7 @@ function stepLook(ctx, wiz, go) {
 
   const next = h("button", { class: "btn btn-primary btn-big" }, "Next: lock it in");
   next.addEventListener("click", async () => {
+    if (auto.busy || auto.timer) return toast(`${painterName} is still painting. One moment!`);
     try {
       await busy(next, post("/api/customize", spec()));
       await ctx.refresh();
@@ -263,7 +325,9 @@ function stepLook(ctx, wiz, go) {
   renderSlots();
 
   return h("div", {},
-    title("Make it yours", `Describe ${creature.name} in your own words, tap a few chips, or paint pixels by hand.`),
+    title("Make it yours", painterName
+      ? `Describe ${creature.name} in your own words: ${painterName} paints details like scars or freckles for you. Or tap chips and paint by hand.`
+      : `Describe ${creature.name} in your own words, tap a few chips, or paint pixels by hand.`),
     h("div", { class: "look-grid" },
       h("div", { class: "look-preview panel" },
         stage.root,

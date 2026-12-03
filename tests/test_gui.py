@@ -142,6 +142,27 @@ class RouteTest(ServerCase):
                                       origin="https://abc.lhr.life")[0], 200)
 
 
+class PaintTest(ServerCase):
+    def test_auto_paint_endpoint(self):
+        self.post("/api/hatch", {"species": "drizzlet", "name": "Ripple"})
+        body = {"description": "blue with a red lightning scar", "paint": {"1,1": "#123456"}}
+        with mock.patch("promptlings.painter.backend", return_value=None):
+            self.post("/api/paint", body, status=501)
+        calls = []
+
+        def fake(look, details, tool):
+            calls.append((look, details, tool))
+            return {"19,10": "#ff0000", "18,11": None}
+        with mock.patch("promptlings.painter.backend", return_value="claude"), \
+                mock.patch("promptlings.painter.paint", side_effect=fake):
+            res = self.post("/api/paint", body)
+            self.assertEqual(res["paint"], {"19,10": "#ff0000"})
+            self.assertIn("scar", res["details"])
+            self.assertNotIn("1,1", calls[0][0]["paint"])  # paints on the clean sprite
+            self.assertEqual(self.post("/api/paint", {"description": "blue"})["paint"], {})  # nothing left over
+        self.assertIn("painter", self.get("/api/species")["options"])
+
+
 class PhoneTest(ServerCase):
     def test_phone_qr(self):
         self.assertFalse(self.get("/api/phone")["available"])  # not attached to a route yet

@@ -17,7 +17,7 @@ from collections import deque
 from datetime import date, timedelta
 from typing import Any, Optional
 
-from promptlings import (arena, autosync, cli, cli_arena, content, describe, hooks, interactive, models, paths,
+from promptlings import (arena, autosync, cli, cli_arena, content, describe, hooks, interactive, models, painter, paths,
                          sprites, state, usage)
 from promptlings.arena import Config, clean_text
 from promptlings.render import ELEMENT_COLORS, element_color, rarity, replay
@@ -147,6 +147,7 @@ class App:
         self._scanned = 0.0
         self.news: deque = deque(maxlen=NEWS_MAX)
         self.last_request = time.monotonic()
+        self._painting = threading.Lock()
         self.phone: Optional[dict] = None  # {"url", "kind", "private", "note"} once a route is attached
 
     def touch(self) -> None:
@@ -247,7 +248,7 @@ class App:
                 "accessories": content.ACCESSORIES, "eyes": list(content.EYE_STYLES),
                 "colors": content.NAMED_COLORS, "max_paint": describe.MAX_PAINT,
                 "max_description": describe.MAX_DESCRIPTION, "max_name": state.MAX_NAME_LEN,
-                "canvas": describe.CANVAS,
+                "canvas": describe.CANVAS, "painter": painter.backend(),
             },
             "elements": ELEMENT_COLORS,
         }
@@ -348,6 +349,27 @@ class App:
         return {"sprite": sprite(look), "base": sprite(dict(look, paint={}), frames=1),
                 "appearance": look, "applied": words.applied(), "leftover": words.leftover,
                 "paint_count": len(look["paint"]), "name": st["name"]}
+
+    def paint(self, body: dict) -> dict:
+        """Paint the description's leftover details with the local agent CLI (takes a few seconds)."""
+        tool = painter.backend()
+        if tool is None:
+            raise ApiError("automatic painting needs the Claude Code or Codex CLI on this computer", 501)
+        st = copy.deepcopy(self._creature())
+        kwargs, words = self._look_kwargs(dict(body, paint=None, clear_paint=True))
+        state.apply_customization(st, **kwargs)
+        details = _str(body, "details", describe.MAX_DESCRIPTION) or words.leftover
+        if not details:
+            return {"paint": {}, "details": "", "backend": tool}
+        if not self._painting.acquire(blocking=False):
+            raise ApiError("already painting; one moment", 429)
+        try:
+            pixels = painter.paint(state.appearance(st), details, tool)
+        except painter.PaintError as e:
+            raise ApiError(str(e), 502) from None
+        finally:
+            self._painting.release()
+        return {"paint": {k: v for k, v in pixels.items() if v}, "details": details, "backend": tool}
 
     def customize(self, body: dict) -> dict:
         with self.lock:

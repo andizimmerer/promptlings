@@ -544,6 +544,8 @@ def _payload() -> dict:
 
 def run(event: str = "session-start", fmt: str = "json") -> int:
     """Scan, unlock, sync in the background and print the hook payload. Always returns 0."""
+    if os.environ.get("PROMPTLINGS_INTERNAL"):
+        return 0  # a session Promptlings itself started (e.g. the painter): stay out of it
     try:
         msgs = _messages(event, fmt, _payload())
         if msgs:
