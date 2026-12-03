@@ -13,6 +13,7 @@ is installed, Claude first).
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -49,6 +50,33 @@ class PaintError(RuntimeError):
     pass
 
 
+# Where agent CLIs live when they aren't on PATH: the VS Code extensions bundle their own binary, and
+# apps started from a GUI often get a minimal PATH without Homebrew, npm or nvm directories.
+_EXTENSION_DIRS = ("~/.vscode/extensions", "~/.vscode-insiders/extensions", "~/.vscode-server/extensions",
+                   "~/.cursor/extensions", "~/.windsurf/extensions", "~/.vscode-oss/extensions")
+_EXTENSION_GLOBS = {"codex": ("openai.chatgpt-*/bin/*/codex*",), "claude": ("anthropic.claude-code-*/**/claude*",)}
+_BIN_DIRS = ("~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin",
+             "~/.volta/bin", "~/.bun/bin", "~/.cargo/bin", "~/.nvm/versions/node/*/bin", "~/AppData/Roaming/npm")
+
+
+def find_cli(name: str) -> Optional[str]:
+    """Path of the ``claude`` / ``codex`` executable: PATH first, then the usual install places."""
+    found = shutil.which(name)
+    if found:
+        return found
+    exe = (name + ".exe", name + ".cmd", name) if os.name == "nt" else (name,)
+    candidates: list[str] = []
+    for d in _BIN_DIRS:
+        for e in exe:
+            candidates += glob.glob(os.path.join(os.path.expanduser(d), e))
+    for d in _EXTENSION_DIRS:
+        for pattern in _EXTENSION_GLOBS[name]:
+            candidates += [p for p in glob.glob(os.path.join(os.path.expanduser(d), pattern), recursive=True)
+                           if os.path.basename(p).split(".")[0] == name]
+    runnable = [p for p in candidates if os.path.isfile(p) and os.access(p, os.X_OK)]
+    return max(runnable, key=os.path.getmtime, default=None)  # the newest install
+
+
 def backend(env: Optional[dict] = None) -> Optional[str]:
     """``"claude"``, ``"codex"`` or None when no agent CLI can paint."""
     env = os.environ if env is None else env
@@ -56,7 +84,7 @@ def backend(env: Optional[dict] = None) -> Optional[str]:
     if choice == "off":
         return None
     names = ("claude", "codex") if choice not in ("claude", "codex") else (choice,)
-    return next((n for n in names if shutil.which(n)), None)
+    return next((n for n in names if find_cli(n)), None)
 
 
 def prompt_for(appearance: dict, details: str, limit: int = MAX_AUTO_PIXELS) -> str:
@@ -66,12 +94,14 @@ def prompt_for(appearance: dict, details: str, limit: int = MAX_AUTO_PIXELS) -> 
     return PROMPT.format(grid=grid.render(look), details=details.strip()[:describe.MAX_DESCRIPTION], limit=limit)
 
 
-def _command(tool: str, out_file: Path) -> list[str]:
+def _command(tool: str, exe: str, out_file: Path, quick: bool = True) -> list[str]:
     if tool == "claude":
-        return ["claude", "-p", "--model", CLAUDE_MODEL, "--output-format", "text", "--strict-mcp-config",
+        return [exe, "-p", "--model", CLAUDE_MODEL, "--output-format", "text", "--strict-mcp-config",
                 "--no-session-persistence", "--settings", json.dumps({"disableAllHooks": True}), "--tools", ""]
-    return ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never",
-            "-c", 'model_reasoning_effort="low"', "--output-last-message", str(out_file), "-"]
+    cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--ephemeral"]
+    if quick:  # low reasoning effort is much faster; dropped again if this Codex rejects it
+        cmd += ["-c", 'model_reasoning_effort="low"']
+    return cmd + ["--output-last-message", str(out_file), "-"]
 
 
 def parse_reply(text: str, limit: int = MAX_AUTO_PIXELS) -> dict[str, Optional[str]]:
@@ -93,22 +123,32 @@ def paint(appearance: dict, details: str, tool: Optional[str] = None, timeout: f
           run: Callable = subprocess.run) -> dict[str, Optional[str]]:
     """Ask the agent CLI for pixels showing ``details``. Raises PaintError."""
     tool = tool or backend()
-    if tool is None:
+    exe = find_cli(tool) if tool else None
+    if tool is None or exe is None:
         raise PaintError("no Claude Code or Codex CLI found to paint with")
-    with tempfile.TemporaryDirectory(prefix="promptlings-paint-") as tmp:
-        out_file = Path(tmp) / "reply.txt"
-        env = dict(os.environ, PROMPTLINGS_INTERNAL="1")  # our own hooks stay quiet in this session
-        try:
-            done = run(_command(tool, out_file), input=prompt_for(appearance, details), capture_output=True,
-                       text=True, timeout=timeout, cwd=tmp, env=env)
-        except subprocess.TimeoutExpired:
-            raise PaintError(f"{tool} took too long to paint") from None
-        except OSError as exc:
-            raise PaintError(f"couldn't run {tool}: {exc}") from None
-        reply = out_file.read_text(errors="ignore") if out_file.exists() else (done.stdout or "")
-    if done.returncode != 0 and not reply.strip():
-        tail = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or ["no output"]
-        raise PaintError(f"{tool} failed: {tail[0][:200]}")
+    prompt = prompt_for(appearance, details)
+    env = dict(os.environ, PROMPTLINGS_INTERNAL="1")  # our own hooks stay quiet in this session
+    attempts = (True, False) if tool == "codex" else (True,)
+    reply, error = "", ""
+    for quick in attempts:
+        with tempfile.TemporaryDirectory(prefix="promptlings-paint-") as tmp:
+            out_file = Path(tmp) / "reply.txt"
+            try:
+                done = run(_command(tool, exe, out_file, quick), input=prompt, capture_output=True,
+                           text=True, timeout=timeout, cwd=tmp, env=env)
+            except subprocess.TimeoutExpired:
+                raise PaintError(f"{tool} took too long to paint") from None
+            except OSError as exc:
+                raise PaintError(f"couldn't run {exe}: {exc}") from None
+            reply = out_file.read_text(errors="ignore") if out_file.exists() else ""
+            if tool == "claude" or (not reply.strip() and done.returncode == 0):
+                reply = reply or done.stdout or ""
+        if reply.strip():
+            break
+        lines = [ln for ln in (done.stderr or done.stdout or "").strip().splitlines() if ln.strip()]
+        error = f"{tool} failed (exit {done.returncode}): {(lines[-1] if lines else 'no output')[:240]}"
+    if not reply.strip():
+        raise PaintError(error or f"{tool} returned nothing")
     result = parse_reply(reply)
     if not result:
         raise PaintError(f"{tool} didn't return any pixels")

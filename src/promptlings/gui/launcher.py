@@ -31,6 +31,18 @@ IDLE_TIMEOUT = 30 * 60  # seconds without requests before the server exits
 START_TIMEOUT = 45.0  # a tunnel may take ~25 s to come up
 STOP_TIMEOUT = 5.0
 LOG_MAX = 256 * 1024
+_PACKAGE = Path(__file__).resolve().parent.parent
+
+
+def code_version() -> str:
+    """Identifies this copy of the code (install path + file times): a plugin update changes it."""
+    import hashlib
+
+    files = sorted(p for p in _PACKAGE.rglob("*") if p.suffix in (".py", ".js", ".css", ".html") and p.is_file())
+    digest = hashlib.sha1(str(_PACKAGE).encode())
+    for f in files:
+        digest.update(f"{f.relative_to(_PACKAGE)}:{f.stat().st_mtime_ns}:{f.stat().st_size}".encode())
+    return digest.hexdigest()[:16]
 
 
 def info_path() -> Path:
@@ -81,6 +93,7 @@ def info_for(srv, route: remote.Route) -> dict:
         "pid": os.getpid(), "port": port, "url": route.url(token),
         "local_url": f"http://127.0.0.1:{port}/#t={token}" if loopback else route.url(token),
         "kind": route.kind, "private": route.private, "note": route.note, "started": int(time.time()),
+        "code": code_version(),
     }
 
 
@@ -168,7 +181,10 @@ def running() -> Optional[dict]:
     if not info:
         return None
     if _pid_alive(info.get("pid")) and ping(info):
-        return info
+        if info.get("code") == code_version():
+            return info
+        stop()  # started by an older (or another) copy of Promptlings: restart with this code
+        return None
     if not _pid_alive(info.get("pid")):
         info_path().unlink(missing_ok=True)
     return None

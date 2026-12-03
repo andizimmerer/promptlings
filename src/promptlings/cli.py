@@ -424,7 +424,20 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                                                "CODEX_INTERNAL_ORIGINATOR_OVERRIDE") else k
                for k in keys if os.environ.get(k)]
     lines.append(f"env          {', '.join(present) or '(none of the markers)'}")
+    from promptlings import painter, sprites
+
+    tool = painter.backend()
+    lines.insert(4, f"painter      {tool + ' (' + str(painter.find_cli(tool)) + ')' if tool else 'none found'}"
+                    "  (paints free-text details in the app; PROMPTLINGS_PAINTER overrides)")
     print("\n".join(lines))
+    if args.paint:
+        print(f"\nTest paint with {tool or 'nothing'}: \"a red dot on its belly\" ...", flush=True)
+        try:
+            pixels = painter.paint(sprites.default_appearance("emberkit"), "a red dot on its belly", tool)
+            print(f"OK: {len(pixels)} pixels, e.g. {', '.join(f'{k}={v}' for k, v in list(pixels.items())[:3])}")
+        except painter.PaintError as e:
+            print(f"FAILED: {e}")
+            return 1
     return 0
 
 
@@ -560,8 +573,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", help="write to this file")
     s.set_defaults(func=cmd_show)
 
-    sub.add_parser("doctor", help="what Promptlings detects here (troubleshooting)").set_defaults(
-        func=cmd_doctor, skip_scan=True)
+    s = sub.add_parser("doctor", help="what Promptlings detects here (troubleshooting)")
+    s.add_argument("--paint", action="store_true", help="also try painting with the found Claude Code / Codex CLI")
+    s.set_defaults(func=cmd_doctor, skip_scan=True)
 
     s = sub.add_parser("learn", help="pick an earned upgrade to learn (no argument: list them)")
     s.add_argument("skill", nargs="*", help="skill name or id")

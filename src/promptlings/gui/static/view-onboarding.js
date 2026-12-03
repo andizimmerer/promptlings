@@ -179,7 +179,8 @@ function stepLook(ctx, wiz, go) {
     if (!left) return;
     if (!painterName) {
       leftover.append(h("span", { class: "label" }, "Not covered:"), h("span", { class: "tag tag-todo" }, left),
-        h("span", { class: "dim" }, "paint it below! (Claude Code or Codex on this computer would paint it for you)"));
+        h("span", { class: "dim" }, "paint it below! Automatic painting needs the Claude Code or Codex CLI, and none was found " +
+          "(run `promptlings doctor` to see why)."));
     } else if (auto.busy || auto.timer && left !== auto.details) {
       leftover.append(h("span", { class: "label" }, "Painting:"), h("span", { class: "tag tag-todo" }, left),
         h("span", { class: "painting-dot", "aria-hidden": "true" }), h("span", { class: "dim" }, `${painterName} is painting it…`));
@@ -188,6 +189,9 @@ function stepLook(ctx, wiz, go) {
         h("span", { class: "dim" }, auto.error), repaintButton("Try again"));
     } else if (left === auto.details) {
       leftover.append(h("span", { class: "label" }, "Painted:"), h("span", { class: "tag tag-ok" }, left), repaintButton("Repaint"));
+    } else {
+      leftover.append(h("span", { class: "label" }, "Not painted yet:"), h("span", { class: "tag tag-todo" }, left),
+        repaintButton(`✨ Paint it with ${painterName}`));
     }
   }
 

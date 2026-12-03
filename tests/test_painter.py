@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from promptlings import painter, sprites
+
+REAL_FIND = painter.find_cli
 
 
 def fake_run(reply: str, code: int = 0, seen: list | None = None):
@@ -18,6 +23,11 @@ def fake_run(reply: str, code: int = 0, seen: list | None = None):
 class PainterTest(unittest.TestCase):
     look = sprites.default_appearance("drizzlet")
 
+    def setUp(self):
+        patcher = mock.patch("promptlings.painter.find_cli", side_effect=lambda n: f"/bin/{n}")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_parse_reply_ignores_chatter_and_caps(self):
         text = "Sure!\n```\n19,10=#FF0000 18,11=#ff0000 40,1=#ffffff 0-31,0-31=#00ff00\n```"
         paint = painter.parse_reply(text, limit=10)
@@ -27,19 +37,47 @@ class PainterTest(unittest.TestCase):
         self.assertEqual(painter.parse_reply("I can't do that"), {})
 
     def test_backend_choice(self):
-        with mock.patch("shutil.which", side_effect=lambda n: f"/bin/{n}" if n == "codex" else None):
+        with mock.patch("promptlings.painter.find_cli", side_effect=lambda n: "/bin/codex" if n == "codex" else None):
             self.assertEqual(painter.backend({}), "codex")
             self.assertIsNone(painter.backend({"PROMPTLINGS_PAINTER": "claude"}))
             self.assertIsNone(painter.backend({"PROMPTLINGS_PAINTER": "off"}))
-        with mock.patch("shutil.which", return_value="/bin/x"):
-            self.assertEqual(painter.backend({}), "claude")
+        self.assertEqual(painter.backend({}), "claude")
+
+    def test_finds_codex_inside_the_vscode_extension(self):
+        with tempfile.TemporaryDirectory() as home:
+            exe = Path(home, ".vscode/extensions/openai.chatgpt-26.5.1-darwin-arm64/bin/macos-aarch64/codex")
+            exe.parent.mkdir(parents=True)
+            exe.write_text("#!/bin/sh\n")
+            exe.chmod(0o755)
+            with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}), \
+                    mock.patch("shutil.which", return_value=None):
+                self.assertEqual(REAL_FIND("codex"), str(exe))
+
+    def test_codex_retries_without_reasoning_override(self):
+        cmds = []
+
+        def run(cmd, **kw):
+            cmds.append(cmd)
+            if "model_reasoning_effort=\"low\"" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="error: unknown variant `low`")
+            Path(cmd[cmd.index("--output-last-message") + 1]).write_text("5,5=#abcdef")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        self.assertEqual(painter.paint(self.look, "a dot", "codex", run=run), {"5,5": "#abcdef"})
+        self.assertEqual(len(cmds), 2)
+        self.assertEqual(cmds[0][0], "/bin/codex")
+        self.assertIn("--ephemeral", cmds[0])
+
+    def test_codex_error_is_reported(self):
+        run = fake_run("", code=2)
+        with self.assertRaisesRegex(painter.PaintError, r"codex failed \(exit 2\): boom"):
+            painter.paint(self.look, "x", "codex", run=run)
 
     def test_claude_runs_without_tools_or_hooks(self):
         seen: list = []
         paint = painter.paint(self.look, "a red scar", "claude", run=fake_run("19,10=#ff0000", seen=seen))
         self.assertEqual(paint, {"19,10": "#ff0000"})
         cmd, kw = seen[0]
-        self.assertEqual(cmd[:2], ["claude", "-p"])
+        self.assertEqual(cmd[:2], ["/bin/claude", "-p"])
         self.assertEqual(cmd[cmd.index("--tools") + 1], "")
         self.assertIn("disableAllHooks", cmd[cmd.index("--settings") + 1])
         self.assertIn("--strict-mcp-config", cmd)
