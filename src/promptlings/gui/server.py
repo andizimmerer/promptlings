@@ -203,6 +203,7 @@ ROUTES: dict[tuple[str, str], Callable[[App, dict], object]] = {
     ("GET", "/api/tree"): lambda app, q: app.tree(),
     ("GET", "/api/usage"): lambda app, q: app.usage(_int_arg(q, "days", 30)),
     ("GET", "/api/arena"): lambda app, q: app.arena_view(),
+    ("GET", "/api/phone"): lambda app, q: app.phone_view(),
     ("GET", "/api/battles"): lambda app, q: app.battles(),
     ("POST", "/api/preview"): App.preview,
     ("POST", "/api/hatch"): App.hatch,

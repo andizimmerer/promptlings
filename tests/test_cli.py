@@ -166,13 +166,24 @@ class HookArtTest(unittest.TestCase):
 
         self.assertTrue(in_ide({"CLAUDE_CODE_ENTRYPOINT": "claude-vscode"}))
         self.assertTrue(in_ide({"VSCODE_PID": "42"}))  # spawned by the extension host
+        # VS Code started from its own terminal passes TERM_PROGRAM on; extension-host markers still win
+        self.assertTrue(in_ide({"VSCODE_PID": "1", "TERM_PROGRAM": "vscode", "ELECTRON_RUN_AS_NODE": "1"}))
+        self.assertFalse(in_ide({"CLAUDE_CODE_ENTRYPOINT": "cli", "VSCODE_PID": "1"}))
         self.assertFalse(in_ide({"VSCODE_PID": "42", "TERM_PROGRAM": "vscode"}))  # integrated terminal
         self.assertFalse(in_ide({"CLAUDE_CODE_ENTRYPOINT": "cli"}))
         self.assertTrue(in_ide({"PROMPTLINGS_SURFACE": "ide"}))
         self.assertFalse(in_ide({"PROMPTLINGS_SURFACE": "terminal", "VSCODE_PID": "1"}))
 
     def test_ide_onboarding_goes_through_the_app(self) -> None:
-        with mock.patch.dict(os.environ, {"PROMPTLINGS_SURFACE": "ide"}):
+        url = "http://192.168.1.5:5000/#t=tok"
+        with mock.patch.dict(os.environ, {"PROMPTLINGS_SURFACE": "ide"}), \
+                mock.patch("promptlings.hooks._start_app", return_value={"url": url, "kind": "lan"}):
+            setup = json.loads(run("hook", "session-start")[1])["systemMessage"]
+            self.assertIn(url, setup)
+            self.assertIn("scan with your phone", setup)
+            self.assertIn("█", setup)  # the QR code itself
+        with mock.patch.dict(os.environ, {"PROMPTLINGS_SURFACE": "ide"}), \
+                mock.patch("promptlings.hooks._start_app", return_value=None):
             start = json.loads(run("hook", "session-start")[1])
             self.assertNotIn("\x1b[", start["systemMessage"])
             self.assertLess(len(start["systemMessage"].splitlines()), 3)

@@ -22,21 +22,40 @@ _GREETED_MARKER = ".greeted"
 RESET = "\x1b[0m"
 
 
+# Set in VS Code's extension host (so inherited by agents its extensions start), never in its terminal.
+_EXT_HOST_VARS = ("VSCODE_CRASH_REPORTER_PROCESS_TYPE", "VSCODE_HANDLES_UNCAUGHT_ERRORS", "VSCODE_ESM_ENTRYPOINT",
+                  "VSCODE_NLS_CONFIG", "ELECTRON_RUN_AS_NODE")
+_VSCODE_VARS = ("VSCODE_PID", "VSCODE_IPC_HOOK", "VSCODE_CWD", "VSCODE_IPC_HOOK_CLI", "VSCODE_GIT_IPC_HANDLE")
+
+
+def surface(env: Optional[dict] = None) -> tuple[str, str]:
+    """("ide" | "terminal", why): where the agent's chat is shown."""
+    env = os.environ if env is None else env
+    forced = env.get("PROMPTLINGS_SURFACE", "").lower()
+    if forced in ("ide", "terminal"):
+        return forced, "PROMPTLINGS_SURFACE"
+    for key in ("CLAUDE_CODE_ENTRYPOINT", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE"):
+        value = env.get(key, "").lower()
+        if "vscode" in value or "cursor" in value or "windsurf" in value or "jetbrains" in value:
+            return "ide", f"{key}={env[key]}"
+        if value == "cli":
+            return "terminal", f"{key}=cli"
+    host = next((k for k in _EXT_HOST_VARS if env.get(k)), None)
+    if host:
+        return "ide", f"{host} (VS Code extension host)"
+    vscode = next((k for k in _VSCODE_VARS if env.get(k)), None)
+    if vscode and env.get("TERM_PROGRAM") != "vscode":
+        return "ide", f"{vscode} without TERM_PROGRAM=vscode"
+    return "terminal", "no IDE markers"
+
+
 def in_ide(env: Optional[dict] = None) -> bool:
     """True when the agent runs in an IDE chat panel (VS Code extensions), not a terminal.
 
     Those panels don't show hook art, so everything visual moves to the app.
     ``PROMPTLINGS_SURFACE=ide|terminal`` overrides the guess.
     """
-    env = os.environ if env is None else env
-    forced = env.get("PROMPTLINGS_SURFACE", "").lower()
-    if forced in ("ide", "terminal"):
-        return forced == "ide"
-    if "vscode" in env.get("CLAUDE_CODE_ENTRYPOINT", "") or "vscode" in env.get("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", ""):
-        return True
-    # the extension host passes VSCODE_* on; the integrated terminal also sets TERM_PROGRAM=vscode
-    from_vscode = any(env.get(k) for k in ("VSCODE_PID", "VSCODE_IPC_HOOK", "VSCODE_CWD", "VSCODE_IPC_HOOK_CLI"))
-    return from_vscode and env.get("TERM_PROGRAM") != "vscode"
+    return surface(env)[0] == "ide"
 
 
 def use_color() -> bool:
@@ -272,14 +291,47 @@ IDE_ONBOARDING = (
     "`promptlings onboarding --never`.")
 
 
-def ide_onboarding(st: Optional[dict] = None) -> tuple[str, str]:
-    """Onboarding for IDE chat panels: a plain line for the user, the app link via the agent."""
-    if st is None:
-        return ("🥚 A Promptling egg is about to hatch! Send any message (try: hatch!) to open it.",
-                "PROMPTLINGS ONBOARDING (first run, IDE): " + IDE_ONBOARDING)
-    return (f"🥚 {st['name']} is still half in its shell! Send any message to finish in the app.",
-            f"PROMPTLINGS ONBOARDING (unfinished, IDE): {st['name']} hatched but its look isn't final. "
-            + IDE_ONBOARDING)
+def _start_app() -> Optional[dict]:
+    """The running app's info, starting it in the background if that is quick (never a tunnel here)."""
+    try:
+        from promptlings import remote
+        from promptlings.gui import launcher
+
+        info = launcher.running()
+        if info is None and remote.plan("auto")[0] != "tunnel":
+            info = launcher.start_detached("auto", 0, timeout=6)
+        return info
+    except Exception:  # noqa: BLE001 - a hook must never fail the session
+        return None
+
+
+def _qr_lines(url: str) -> list[str]:
+    from promptlings import qr
+
+    try:
+        return qr.terminal(url, color=False).splitlines()
+    except ValueError:
+        return []
+
+
+def ide_onboarding(st: Optional[dict] = None, start_app: bool = False) -> tuple[str, str]:
+    """Onboarding for IDE chat panels: hatching happens in the app, reached by link or QR code."""
+    head = ("🥚 A Promptling egg is about to hatch!" if st is None
+            else f"🥚 {st['name']} is still half in its shell!")
+    kind = "first run" if st is None else f"unfinished: {st['name']} hatched but its look isn't final"
+    info = _start_app() if start_app else None
+    if not info:
+        return (f"{head} Send any message (try: hatch!) to open it.",
+                f"PROMPTLINGS ONBOARDING ({kind}, IDE): " + IDE_ONBOARDING)
+    url = str(info.get("url", ""))
+    phone = info.get("kind") != "local"
+    lines = [head, f"Hatch it in the Promptlings app: {url}"]
+    if phone:
+        lines += ["Or scan with your phone:", *_qr_lines(url)]
+    lines.append("(Or send any message and your agent opens it.)")
+    return ("\n".join(lines),
+            f"PROMPTLINGS ONBOARDING ({kind}, IDE): the app is already running at {url} and the user was shown "
+            "that link" + (" and a QR code" if phone else "") + ". " + IDE_ONBOARDING)
 
 
 def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple[str, str]]:
@@ -287,7 +339,7 @@ def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple
     if resume is None and (home() / _DECLINED_MARKER).exists():
         return None
     if in_ide():
-        return ide_onboarding(resume)
+        return ide_onboarding(resume, start_app=True)
     if resume is not None:
         sp = state.species_of(resume)
         banner = egg_banner([f"{resume['name'].upper()} IS STILL", "HALF IN ITS SHELL!"], [

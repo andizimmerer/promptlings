@@ -101,6 +101,7 @@ def serve(share: str = "auto", port: int = 0, explicit: bool = False, idle_timeo
         info = info_for(srv, route)
         _write_json(info_path(), info, private=True)
         app: App = srv.RequestHandlerClass.app
+        app.phone = {k: info[k] for k in ("url", "kind", "private", "note")}
         watch = IdleWatch(app.idle_for, lambda: threading.Thread(target=srv.shutdown, daemon=True).start(),
                           idle_timeout, every=min(15.0, max(0.05, idle_timeout / 4))).start()
         if threading.current_thread() is threading.main_thread():

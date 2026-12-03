@@ -398,6 +398,36 @@ def cmd_learn(args: argparse.Namespace, st: dict) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """What Promptlings sees about this environment (for troubleshooting)."""
+    import os
+    import shutil as _shutil
+
+    from promptlings import remote
+
+    where, why = hooks.surface()
+    st = state.load()
+    mode, _ = remote.plan("auto")
+    lines = [
+        f"surface      {where}  ({why})",
+        "             ide = art and setup go through the app (link + QR); override: PROMPTLINGS_SURFACE",
+        f"hook colors  {'on' if hooks.use_color() else 'off'}",
+        f"creature     {st['name'] + (' (sealed)' if state.is_sealed(st) else ' (look not final)') if st else 'none yet'}",
+        f"phone route  {mode}  (headless: {remote.headless()})",
+        f"data         {home()}",
+        f"python       {sys.executable} {sys.version.split()[0]}",
+        f"on PATH      {_shutil.which('promptlings') or 'no (run `promptlings link`)'}",
+    ]
+    keys = ("CLAUDE_CODE_ENTRYPOINT", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "TERM_PROGRAM", "PROMPTLINGS_SURFACE",
+            *hooks._EXT_HOST_VARS, *hooks._VSCODE_VARS, "SSH_CONNECTION", "CODESPACES", "DISPLAY")
+    present = [f"{k}={os.environ[k]}" if k in ("CLAUDE_CODE_ENTRYPOINT", "TERM_PROGRAM", "PROMPTLINGS_SURFACE",
+                                               "CODEX_INTERNAL_ORIGINATOR_OVERRIDE") else k
+               for k in keys if os.environ.get(k)]
+    lines.append(f"env          {', '.join(present) or '(none of the markers)'}")
+    print("\n".join(lines))
+    return 0
+
+
 def cmd_usage(args: argparse.Namespace) -> int:
     since = date.today() - timedelta(days=args.days - 1) if args.days else None
     tot = usage.totals(args.ledger, since)
@@ -529,6 +559,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--format", choices=("auto", "blocks", "ansi", "emoji", "grid", "svg", "html"), default="auto")
     s.add_argument("--out", help="write to this file")
     s.set_defaults(func=cmd_show)
+
+    sub.add_parser("doctor", help="what Promptlings detects here (troubleshooting)").set_defaults(
+        func=cmd_doctor, skip_scan=True)
 
     s = sub.add_parser("learn", help="pick an earned upgrade to learn (no argument: list them)")
     s.add_argument("skill", nargs="*", help="skill name or id")

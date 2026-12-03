@@ -147,6 +147,7 @@ class App:
         self._scanned = 0.0
         self.news: deque = deque(maxlen=NEWS_MAX)
         self.last_request = time.monotonic()
+        self.phone: Optional[dict] = None  # {"url", "kind", "private", "note"} once a route is attached
 
     def touch(self) -> None:
         self.last_request = time.monotonic()
@@ -179,6 +180,17 @@ class App:
         return st
 
     # -- reading --
+
+    def phone_view(self) -> dict:
+        """How to open the app on a phone: the link and its QR code as SVG."""
+        info = self.phone
+        if not info or info.get("kind") == "local":
+            return {"available": False, "hint": "This app only listens on this computer. Run `promptlings gui "
+                    "--share lan` (same Wi-Fi) or install Tailscale to open it on your phone."}
+        from promptlings import qr
+
+        return {"available": True, "url": info["url"], "kind": info["kind"], "private": info.get("private", True),
+                "note": info.get("note", ""), "svg": qr.svg(info["url"])}
 
     def summary(self) -> dict:
         ledger = self.ledger()

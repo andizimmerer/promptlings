@@ -289,6 +289,15 @@ def terminal(text: str, ecl: str = "M", quiet: int = 2, color: bool = True) -> s
     return "\n".join(lines)
 
 
+def svg(text: str, ecl: str = "M", quiet: int = 4) -> str:
+    """The code as a standalone SVG (black on white, crisp at any size)."""
+    m = encode(text, ecl)
+    n = len(m) + 2 * quiet
+    path = "".join(f"M{x + quiet},{y + quiet}h1v1h-1z" for y, row in enumerate(m) for x, dark in enumerate(row) if dark)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges">'
+            f'<rect width="{n}" height="{n}" fill="#fff"/><path d="{path}" fill="#000"/></svg>')
+
+
 def modules(text: str, ecl: str = "M") -> Tuple[int, Matrix]:
     m = encode(text, ecl)
     return len(m), m

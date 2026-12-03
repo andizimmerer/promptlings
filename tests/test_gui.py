@@ -142,6 +142,18 @@ class RouteTest(ServerCase):
                                       origin="https://abc.lhr.life")[0], 200)
 
 
+class PhoneTest(ServerCase):
+    def test_phone_qr(self):
+        self.assertFalse(self.get("/api/phone")["available"])  # not attached to a route yet
+        app = self.srv.RequestHandlerClass.app
+        app.phone = {"url": "http://192.168.1.5:5000/#t=x", "kind": "lan", "private": True, "note": "same Wi-Fi"}
+        info = self.get("/api/phone")
+        self.assertTrue(info["available"])
+        self.assertIn("<svg", info["svg"])
+        app.phone = dict(app.phone, kind="local")
+        self.assertFalse(self.get("/api/phone")["available"])
+
+
 class FlowTest(ServerCase):
     def seed_usage(self):
         usage.save_ledger({"version": 1, "files": {}, "last_scan": {}, "days": {

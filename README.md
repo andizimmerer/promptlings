@@ -146,7 +146,9 @@ Unanswered challenges expire after 7 days. A challenger who never reveals forfei
 | Challenge popup | native question dialog | the agent asks in chat | the agent asks in chat |
 | Hatching and art | colored pixel art in the chat | colored pixel art in the chat | in the Promptlings app: the agent replies with a link and a QR code |
 
-**In VS Code chat panels** (the Codex extension, or the Claude Code extension) hook messages and pixel art don't show. Promptlings notices that and moves everything visual into the app: on your first message the agent runs `promptlings gui`, which opens the hatching screen in your browser, and replies with the link plus a QR code for your phone. Upgrade and challenge notices come as a line in the agent's reply instead. If it guesses wrong, set `PROMPTLINGS_SURFACE=ide` or `PROMPTLINGS_SURFACE=terminal`. No notice at all? Just say *"hatch my promptling"*: the skills take the same route.
+**In VS Code chat panels** (the Codex extension, or the Claude Code extension) pixel art doesn't show, so Promptlings moves everything visual into the app. At the start of the first session it starts the app in the background and shows its link and a QR code. On your first message the agent opens the hatching screen in your browser and repeats the link and QR code. The app itself always has a crisp QR code too: on the hatching screen, and behind the 📱 button. Upgrade and challenge notices come as a line in the agent's reply.
+
+Nothing showing up? Ask the agent to run **`promptlings doctor`**: it prints what Promptlings detected (terminal or IDE, and why). `PROMPTLINGS_SURFACE=ide` or `=terminal` overrides the guess, and saying *"hatch my promptling"* always works.
 | Creature and arena state | `~/.promptlings/` (shared) | `~/.promptlings/` (shared) | `~/.promptlings/` (shared) |
 
 Promptlings scans **all** local logs every time, whichever agent is running. Opus tokens spent in Claude Code and Codex tokens spent in VS Code all feed the same creature. The scan is incremental and takes milliseconds. Counts survive Claude Code deleting old logs, because totals are kept in `~/.promptlings/ledger.json`.

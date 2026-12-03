@@ -1,6 +1,7 @@
 // Onboarding: pick a starter, name it, design its look (text + chips + pixel
 // paint), lock it in, and celebrate the hatch.
 
+import { phoneCard } from "./phone.js";
 import { post } from "./api.js";
 import { append, busy, cap, clear, confirmDialog, debounce, h, statBar, toast, fill } from "./ui.js";
 import { Creature, REDUCED, decodeSprite, drawGrid, elementBadge, eggGrid, gridCanvas, icon, pixelText } from "./pixel.js";
@@ -26,7 +27,7 @@ export function renderOnboarding(ctx, r) {
   const page = h("div", { class: "onboard" },
     h("div", { class: "onboard-top" },
       h("span", { class: "brand" }, gridCanvas(eggGrid("#f5c518")), pixelText("Promptlings")),
-      stepsEl),
+      stepsEl, phoneCard()),
     body);
 
   const go = (step) => {

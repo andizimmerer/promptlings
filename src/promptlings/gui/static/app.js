@@ -1,5 +1,6 @@
 // Promptlings GUI: app shell, hash router, polling and theme.
 
+import { phoneButton } from "./phone.js";
 import { ApiError, get, initToken, post } from "./api.js";
 import { busy, clear, confirmDialog, h, toast, fill } from "./ui.js";
 import { eggGrid, gridCanvas, icon, pixelText, spriteCanvas } from "./pixel.js";
@@ -135,7 +136,7 @@ function showShell() {
       navLinks("nav"),
       h("div", { class: "sidebar-foot" },
         h("div", { class: "mini-slot" }),
-        h("div", { class: "sidebar-tools" }, theme,
+        h("div", { class: "sidebar-tools" }, theme, phoneButton(),
           h("button", { class: "btn btn-ghost btn-small", onclick: () => releaseCreature() }, "Release…")))),
     h("main", { class: "main", id: "main" },
       h("div", { class: "mobile-top" }, brand(), h("div", { class: "mobile-mini" }), themeButton()),

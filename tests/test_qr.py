@@ -57,5 +57,14 @@ class QrTest(unittest.TestCase):
         self.assertIn("\x1b[38;2;0;0;0;48;2;255;255;255m", colored)
 
 
+    def test_svg_matches_matrix(self):
+        text = "http://192.168.1.5:5000/#t=token"
+        m = qr.encode(text)
+        out = qr.svg(text)
+        self.assertTrue(out.startswith("<svg") and out.endswith("</svg>"))
+        self.assertIn(f'viewBox="0 0 {len(m) + 8} {len(m) + 8}"', out)
+        self.assertEqual(out.count("h1v1h-1z"), sum(map(sum, m)))
+
+
 if __name__ == "__main__":
     unittest.main()
