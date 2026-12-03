@@ -154,13 +154,16 @@ def cmd_hatch(args: argparse.Namespace) -> int:
     except ValueError as e:
         print(f"Can't hatch: {e}")
         return 1
-    state.refresh_unlocks(st, args.ledger)
     sp = state.species_of(st)
     lvl = state.level(st, args.ledger)
     boost = f" thanks to the {state.NEST_EGG_DAYS}-day nest egg of recent usage" if lvl > 1 else ""
     print(f"{emoji_for(sp.element)} The egg cracks... {st['name']} the {sp.name} hatched! It is Lv {lvl}{boost}.")
     print("Customize its look with `promptlings customize \"<description>\"`, "
           "then `promptlings seal` to make it final.")
+    ready = state.ready_skills(st, args.ledger)
+    if ready:
+        print(f"✨ Your recent usage already earned {len(ready)} upgrade{'s' if len(ready) > 1 else ''}: "
+              "pick what to learn with `promptlings learn`.")
     return 0
 
 
@@ -168,6 +171,12 @@ def cmd_hatch(args: argparse.Namespace) -> int:
 def cmd_seal(args: argparse.Namespace, st: dict) -> int:
     state.seal(st)
     print(f"{st['name']}'s look is final. Welcome to Promptlings!")
+    ready = state.ready_skills(st, args.ledger)
+    if ready:
+        print(f"✨ The last {state.NEST_EGG_DAYS} days of prompting already earned {len(ready)} "
+              f"upgrade{'s' if len(ready) > 1 else ''}. The user picks which to learn:")
+        for skill in ready:
+            print(f"  promptlings learn {skill.id.split('.')[-1]:<16} {skill_line(skill)}")
     return 0
 
 
@@ -312,11 +321,14 @@ def _tree_lines(p: dict) -> list[str]:
     if p["secret"] and not p["unlocked"]:
         hints = sorted({cond_label(c["family"], c["metric"]) for c in p["best"]})
         return [f"  ? ???  (hint: something about {' and '.join(hints)})"]
-    mark = "✔" if p["unlocked"] else "○"
+    mark = "✔" if p["unlocked"] else "★" if p["ready"] else "○"
     tier = f"T{p['tier']}" if p["tier"] else "  "
     mut = f"  (+ {p['mutation'].replace('_', ' ')})" if p["mutation"] else ""
     lines = [f"  {mark} {p['name']:<16} {tier} {emoji_for(p['element'])} {p['kind']}{mut}"]
     if p["unlocked"]:
+        return lines
+    if p["ready"]:
+        lines.append(f"      READY! learn it: promptlings learn {p['id'].split('.')[-1]}")
         return lines
     if not p["prereqs_met"]:
         lines.append("      needs " + " + ".join(_skill_name(i) for i in p["prereqs"]))
@@ -341,6 +353,48 @@ def cmd_tree(args: argparse.Namespace, st: dict) -> int:
             print(f"\n{title.upper()}")
             for p in nodes:
                 print("\n".join(_tree_lines(p)))
+    return 0
+
+
+def skill_line(skill: content.Skill) -> str:
+    """``🔥 Fire Breath: attack, power 70 (+ flame mane)``, then its flavor."""
+    bits = [skill.kind] + ([f"power {skill.power}"] if skill.power else [])
+    mut = f" (+ {skill.mutation.replace('_', ' ')})" if skill.mutation else ""
+    flavor = f" - {skill.flavor}" if skill.flavor else ""
+    return f"{emoji_for(skill.element)} {skill.name}: {', '.join(bits)}{mut}{flavor}"
+
+
+@_need_creature
+def cmd_learn(args: argparse.Namespace, st: dict) -> int:
+    if not state.is_sealed(st):
+        print("Finish hatching first (run `promptlings`), then pick your upgrades.")
+        return 1
+    if args.skill:
+        try:
+            skill = state.learn(st, args.ledger, " ".join(args.skill))
+        except ValueError as e:
+            print(f"Can't learn that: {e}")
+            return 1
+        print(f"✨ {st['name']} learned {skill.name}!")
+        print(f"   {skill_line(skill)}")
+        if skill.kind in state.ACTIVE_KINDS:
+            equipped = skill in state.loadout(st)
+            print("   It's in the battle loadout." if equipped else
+                  "   Swap it into the battle loadout with `promptlings loadout`.")
+        rest = state.ready_skills(st, args.ledger)
+        if rest:
+            print(f"{len(rest)} more ready: {', '.join(s.name for s in rest)}")
+        return 0
+    if interactive.is_interactive():
+        return interactive.learn_menu(st, args.ledger)
+    ready = state.ready_skills(st, args.ledger)
+    if not ready:
+        nxt = state.next_unlock(st, args.ledger)
+        print("No upgrades ready yet." + (f" Closest: {nxt['name']} ({nxt['pct']}%)." if nxt else ""))
+        return 0
+    print(f"{st['name']} can learn {len(ready)} skill{'s' if len(ready) > 1 else ''} (you choose):")
+    for skill in ready:
+        print(f"  promptlings learn {skill.id.split('.')[-1]:<16} {skill_line(skill)}")
     return 0
 
 
@@ -422,6 +476,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Pixel companions that grow with your Claude / Codex token usage.",
         epilog="""examples:
   promptlings                   your creature (or hatch one, guided)
+  promptlings learn             pick upgrades your tokens earned
   promptlings tree              skill tree and next unlocks
   promptlings wild              practice battle
   promptlings fight mira        challenge a coworker
@@ -475,6 +530,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", help="write to this file")
     s.set_defaults(func=cmd_show)
 
+    s = sub.add_parser("learn", help="pick an earned upgrade to learn (no argument: list them)")
+    s.add_argument("skill", nargs="*", help="skill name or id")
+    s.set_defaults(func=cmd_learn)
+
     s = sub.add_parser("tree", help="skill tree and unlock progress")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_tree)
@@ -525,8 +584,8 @@ def _scan_and_unlock() -> dict:
     """Fold in new usage and announce fresh unlocks on stderr (keeps --json clean)."""
     ledger = usage.scan()
     st = state.load()
-    if st is not None:
-        for line in hooks.unlock_news(st, state.refresh_unlocks(st, ledger)):
+    if st is not None and state.is_sealed(st):
+        for line in hooks.unlock_news(st, state.refresh_unlocks(st, ledger, "cli")):
             print(line, file=sys.stderr)
     return ledger
 

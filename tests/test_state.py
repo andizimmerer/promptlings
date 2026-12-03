@@ -23,6 +23,18 @@ def ledger_with(per_model: dict, day: str = TODAY) -> dict:
 EMPTY: dict = {"days": {}}
 
 
+def learn_all(st: dict, ledger: dict) -> list[str]:
+    """Learn every earned skill, chains included (what a user picking everything would get)."""
+    learned = []
+    while True:
+        ready = state.ready_skills(st, ledger)
+        if not ready:
+            return learned
+        for skill in ready:
+            state.learn(st, ledger, skill.id)
+            learned.append(skill.id)
+
+
 class StateTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
@@ -64,13 +76,39 @@ class UnlockTest(StateTestCase):
         self.assertEqual(state.refresh_unlocks(self.st, EMPTY), [])
         self.assertEqual(len(state.unlocked_skills(self.st)), 2)
 
-    def test_prereq_chain_unlocks_and_mutation(self) -> None:
+    def test_earned_skills_wait_for_the_user(self) -> None:
         ledger = ledger_with({"claude-opus-5-5": {"output": 300_000}})
-        new = state.refresh_unlocks(self.st, ledger)
-        self.assertEqual(new, ["emberkit.fire_breath", "emberkit.flame_mane"])
-        self.assertEqual(state.refresh_unlocks(self.st, ledger), [])
+        self.assertEqual(state.refresh_unlocks(self.st, ledger), ["emberkit.fire_breath"])
+        self.assertEqual(state.refresh_unlocks(self.st, ledger), [])  # announced once
+        self.assertEqual(len(state.load()["unlocked"]), 2)  # nothing learned automatically
+        self.assertEqual(state.appearance(self.st)["mutations"], [])
+        fb = next(p for p in state.progress(self.st, ledger) if p["id"] == "emberkit.fire_breath")
+        self.assertTrue(fb["ready"])
+        self.assertNotEqual((state.next_unlock(self.st, ledger) or {}).get("id"), "emberkit.fire_breath")
+
+    def test_learning_opens_the_next_tier(self) -> None:
+        ledger = ledger_with({"claude-opus-5-5": {"output": 300_000}})
+        with self.assertRaisesRegex(ValueError, "needs Fire Breath first"):
+            state.learn(self.st, ledger, "flame mane")
+        self.assertEqual(state.learn(self.st, ledger, "Fire Breath").id, "emberkit.fire_breath")
+        self.assertEqual(state.refresh_unlocks(self.st, ledger), ["emberkit.flame_mane"])
+        state.learn(self.st, ledger, "flame_mane")
         self.assertIn("emberkit.flame_mane", state.load()["unlocked"])
         self.assertEqual(state.appearance(self.st)["mutations"], ["flame_mane"])
+        with self.assertRaisesRegex(ValueError, "already learned"):
+            state.learn(self.st, ledger, "fire_breath")
+
+    def test_cannot_learn_unearned(self) -> None:
+        with self.assertRaisesRegex(ValueError, "isn't earned yet"):
+            state.learn(self.st, EMPTY, "fire_breath")
+        with self.assertRaisesRegex(ValueError, "no skill called"):
+            state.learn(self.st, EMPTY, "moonbeam")
+
+    def test_learned_skill_fills_free_loadout_slot(self) -> None:
+        ledger = ledger_with({"claude-opus-5-5": {"output": 300_000}})
+        state.set_loadout(self.st, ["headbutt"])
+        state.learn(self.st, ledger, "fire_breath")
+        self.assertEqual(self.st["loadout"], ["emberkit.headbutt", "emberkit.fire_breath"])
 
     def test_codex_alternative_and_secret(self) -> None:
         ledger = ledger_with({"gpt-5.5-codex": {"output": 60_000}, "claude-haiku-5-5": {"output": 100_000}})
@@ -110,7 +148,7 @@ class LevelAndLoadoutTest(StateTestCase):
     def test_default_loadout_includes_support(self) -> None:
         ledger = ledger_with({"claude-opus-5-5": {"output": 300_000},
                               "claude-sonnet-5-5": {"input": 6_000_000}})
-        state.refresh_unlocks(self.st, ledger)
+        learn_all(self.st, ledger)
         ids = state.default_loadout(self.st)
         self.assertEqual(len(ids), 4)
         kinds = {state.species_of(self.st).skill(i).kind for i in ids}
@@ -163,7 +201,7 @@ class BattleResultTest(StateTestCase):
 class PublicCardTest(StateTestCase):
     def test_card_is_fuzzy(self) -> None:
         ledger = ledger_with({"claude-opus-5-5": {"output": 300_000}})
-        state.refresh_unlocks(self.st, ledger)
+        learn_all(self.st, ledger)
         exact = sum(state.stats(self.st, ledger).values())
         card = state.public_card(self.st, ledger)
         self.assertNotIn("stats", card)

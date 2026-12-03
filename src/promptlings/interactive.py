@@ -86,7 +86,10 @@ def creature_card(st: dict, ledger: dict, headline: str = "") -> str:
     text += [gold(f"{st['name']} the {sp.name}") if not headline else f"{st['name']} the {sp.name}",
              f"{elements.ELEMENT_EMOJI.get(sp.element, '')} {sp.element} · Lv {state.level(st, ledger)}"
              f" · {rec.get('wins', 0)}W-{rec.get('losses', 0)}L"]
-    if nxt:
+    ready = state.ready_skills(st, ledger) if state.is_sealed(st) else []
+    if ready:
+        text.append(gold(f"✨ {len(ready)} upgrade{'s' if len(ready) > 1 else ''} ready to learn!"))
+    elif nxt:
         text.append(f"next: {nxt['name']} {nxt['pct']}%")
     return card(state.appearance(st), text)
 
@@ -162,7 +165,6 @@ def wizard(ledger: dict, st: Optional[dict] = None) -> int:
         if name is None:
             return 1
         st = state.hatch(sp.id, name)
-        state.refresh_unlocks(st, ledger)
         print(f"\n{creature_card(st, ledger, 'IT HATCHED!')}")
     else:
         print(f"{creature_card(st, ledger, 'ALMOST THERE!')}\n")
@@ -171,12 +173,47 @@ def wizard(ledger: dict, st: Optional[dict] = None) -> int:
         print("No problem. Run `promptlings` again to finish later.")
         return 1
     print(f"\n{creature_card(st, ledger, 'LOCKED IN!')}\n")
+    ready = state.ready_skills(st, ledger)
+    if ready:
+        print(gold(f"Your last {state.NEST_EGG_DAYS} days of prompting already earned "
+                   f"{len(ready)} upgrade{'s' if len(ready) > 1 else ''}!"))
+        learn_menu(st, ledger)
+        print()
     print("It grows with your Claude / Codex token usage. Try:")
     print(TIPS)
     return 0
 
 
+def learn_menu(st: dict, ledger: dict) -> int:
+    """Let the user pick earned upgrades one at a time."""
+    from promptlings.cli import skill_line
+
+    while True:
+        ready = state.ready_skills(st, ledger)
+        if not ready:
+            nxt = state.next_unlock(st, ledger)
+            print("No upgrades waiting right now." + (f" Next up: {nxt['name']} ({nxt['pct']}%)." if nxt else ""))
+            return 0
+        print(f"\n{gold('CHOOSE AN UPGRADE')}  {dim('(you can learn the rest later)')}")
+        for i, skill in enumerate(ready, 1):
+            print(f"  {i}  {skill_line(skill)}")
+        choices = "1" if len(ready) == 1 else f"1-{len(ready)}"
+        answer = ask(f"Learn which? {choices} (Enter = later):")
+        if not answer:
+            print(dim("Saved for later: `promptlings learn` picks up here."))
+            return 0
+        pick = ready[int(answer) - 1] if answer.isdigit() and 1 <= int(answer) <= len(ready) else \
+            state.find_skill(st, answer)
+        if pick is None or pick not in ready:
+            print("That's not one of the ready upgrades.")
+            continue
+        state.learn(st, ledger, pick.id)
+        headline = f"LEARNED {pick.name.upper()}!"
+        print(f"\n{creature_card(st, ledger, headline)}")
+
+
 TIPS = "\n".join(f"  {cmd:<28} {dim(what)}" for cmd, what in (
+    ("promptlings learn", "pick upgrades your tokens earned"),
     ("promptlings tree", "skill tree and next unlocks"),
     ("promptlings wild", "practice battle (no stakes)"),
     ("promptlings fight <coworker>", "challenge someone in the arena"),
@@ -199,6 +236,10 @@ def home_screen(ledger: dict) -> int:
     if not state.is_sealed(st) and is_interactive():
         return wizard(ledger, st)
     print(f"\n{creature_card(st, ledger)}\n")
+    if state.ready_skills(st, ledger) and is_interactive():
+        if confirm("Pick your upgrades now?", default=True):
+            learn_menu(st, ledger)
+            print()
     print(TIPS)
     return 0
 

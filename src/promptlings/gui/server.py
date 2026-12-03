@@ -210,6 +210,7 @@ ROUTES: dict[tuple[str, str], Callable[[App, dict], object]] = {
     ("POST", "/api/seal"): App.seal,
     ("POST", "/api/reset"): App.reset,
     ("POST", "/api/loadout"): App.loadout,
+    ("POST", "/api/learn"): App.learn,
     ("POST", "/api/arena/setup"): App.arena_setup,
     ("POST", "/api/arena/sync"): App.arena_sync,
     ("POST", "/api/challenge"): App.challenge,

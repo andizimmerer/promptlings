@@ -253,36 +253,85 @@ def progress(st: dict, ledger: dict) -> list[dict]:
             "prereqs": list(s.prereqs),
             "prereqs_met": all(p in unlocked for p in s.prereqs),
             "pct": 100 if s.id in unlocked else pct,
+            "ready": s.id not in unlocked and all(p in unlocked for p in s.prereqs)
+                     and (_is_starter(s) or pct >= 100),
             "best": best, "alternatives": len(s.requires),
         })
     return out
 
 
-def refresh_unlocks(st: dict, ledger: dict) -> list[str]:
-    """Unlock every skill whose prereqs and requirement are met; save; return new ids."""
+def _requirement_met(metrics: _Metrics, skill: Skill) -> bool:
+    return _is_starter(skill) or _best_alternative(metrics, skill)[1] >= 100
+
+
+def ready_skills(st: dict, ledger: dict) -> list[Skill]:
+    """Skills the creature has earned but not learned yet: the user picks which to learn.
+
+    Earning is automatic (token goals, including the nest egg); learning is the
+    user's choice, one skill at a time. A skill becomes ready once its token
+    goal is met and its prerequisites are learned.
+    """
     metrics = _Metrics(st, ledger)
-    unlocked = list(st["unlocked"])
-    new: list[str] = []
-    changed = True
-    while changed:
-        changed = False
-        for s in species_of(st).skills:
-            if s.id in unlocked or not all(p in unlocked for p in s.prereqs):
-                continue
-            if _is_starter(s) or _best_alternative(metrics, s)[1] >= 100:
-                unlocked.append(s.id)
-                new.append(s.id)
-                changed = True
+    have = set(st["unlocked"])
+    return [s for s in species_of(st).skills
+            if s.id not in have and all(p in have for p in s.prereqs) and _requirement_met(metrics, s)]
+
+
+def refresh_unlocks(st: dict, ledger: dict, channel: str = "agent") -> list[str]:
+    """Skills that became ready to learn since this ``channel`` last asked; saves.
+
+    Each channel (``agent`` = Claude Code / Codex hooks, ``gui``, ``cli``) gets
+    every new upgrade once, so seeing it in the app doesn't swallow the chat
+    notification. Nothing is learned here: see :func:`learn`.
+    """
+    seen_all = st.get("ready_seen")
+    if not isinstance(seen_all, dict):
+        seen_all = {}
+    seen = set(seen_all.get(channel, []))
+    new = [s.id for s in ready_skills(st, ledger) if s.id not in seen]
     if new:
-        st["unlocked"] = unlocked
+        seen_all[channel] = sorted(seen | set(new))
+        st["ready_seen"] = seen_all
         save(st)
     return new
 
 
+def find_skill(st: dict, query: str) -> Optional[Skill]:
+    """A species skill by id, short id or (start of its) name, case-insensitive."""
+    q = query.strip().lower().replace(" ", "_")
+    skills = species_of(st).skills
+    for s in skills:
+        if q in (s.id.lower(), s.id.split(".")[-1].lower(), s.name.lower().replace(" ", "_")):
+            return s
+    starts = [s for s in skills if s.name.lower().replace(" ", "_").startswith(q)]
+    return starts[0] if len(starts) == 1 else None
+
+
+def learn(st: dict, ledger: dict, query: str) -> Skill:
+    """Learn one ready skill (the user's choice); saves. Raises ValueError otherwise."""
+    skill = find_skill(st, query)
+    if skill is None:
+        raise ValueError(f"no skill called {query!r}")
+    if skill.id in st["unlocked"]:
+        raise ValueError(f"{skill.name} is already learned")
+    if skill not in ready_skills(st, ledger):
+        missing = [p for p in skill.prereqs if p not in st["unlocked"]]
+        if missing:
+            names = " and ".join(species_of(st).skill(p).name for p in missing)
+            raise ValueError(f"{skill.name} needs {names} first")
+        raise ValueError(f"{skill.name} isn't earned yet: its token goal isn't met")
+    st["unlocked"] = list(st["unlocked"]) + [skill.id]
+    chosen = st.get("loadout") or []
+    if chosen and skill.kind in ACTIVE_KINDS and len(chosen) < MAX_LOADOUT:
+        st["loadout"] = list(chosen) + [skill.id]  # a hand-picked loadout with a free slot takes it
+    save(st)
+    return skill
+
+
 def next_unlock(st: dict, ledger: dict) -> Optional[dict]:
-    """The locked, non-secret skill with met prereqs that is closest to unlocking."""
+    """The locked, non-secret skill with met prereqs that is closest to being earned (not yet ready)."""
     candidates = [p for p in progress(st, ledger)
-                  if not p["unlocked"] and p["prereqs_met"] and not p["secret"]]
+                  if not p["unlocked"] and not p["ready"] and p["prereqs_met"] and not p["secret"]]
     return max(candidates, key=lambda p: (p["pct"], -p["tier"]), default=None)
 
 

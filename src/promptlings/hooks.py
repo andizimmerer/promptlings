@@ -54,15 +54,34 @@ def status_line(st: Optional[dict], ledger: dict) -> str:
 
 
 def unlock_news(st: dict, new_ids: list[str]) -> list[str]:
-    """User-facing lines like ``🔥 Blaze learned Fire Breath! (+ spiky tail)``."""
+    """User-facing lines like ``✨ Blaze can learn Fire Breath! (+ spiky tail)``."""
     sp = state.species_of(st)
-    emoji = elements.ELEMENT_EMOJI.get(sp.element, "")
     lines = []
     for sid in new_ids:
         skill = sp.skill(sid)
         extra = f" (+ {skill.mutation.replace('_', ' ')})" if skill.mutation else ""
-        lines.append(f"{emoji} {st['name']} learned {skill.name}!{extra}")
+        lines.append(f"✨ {st['name']} can learn {skill.name}!{extra}")
     return lines
+
+
+def upgrade_banner(news: list[str]) -> str:
+    """The in-chat notification for freshly earned upgrades."""
+    head = _paint("✨ UPGRADE READY!" if len(news) == 1 else f"✨ {len(news)} UPGRADES READY!", GOLD, bold=True)
+    lines = [head] + [f"  {line.lstrip('✨ ')}" for line in news]
+    lines.append("  Say \"learn <skill>\" or run `promptlings learn` to pick.")
+    return "\n".join(lines)
+
+
+def ready_context(st: dict, ledger: dict) -> str:
+    """Agent instructions about earned-but-unlearned skills ('' if none)."""
+    ready = state.ready_skills(st, ledger)
+    if not ready:
+        return ""
+    names = ", ".join(f"{s.name} (`promptlings learn {s.id.split('.')[-1]}`)" for s in ready)
+    return (f"Upgrades ready: {st['name']} has earned {len(ready)} skill(s) it hasn't learned yet: {names}. "
+            "Learning them is the user's choice and part of the fun: mention them briefly once, and when the user "
+            "picks one, run its learn command. Never learn skills on your own or all at once unasked. "
+            "`promptlings learn` with no argument lists them with what each does.")
 
 
 def pending_summary() -> Optional[str]:
@@ -88,6 +107,9 @@ def _agent_context(st: dict, ledger: dict, news: list[str], pending: Optional[st
     ]
     if news:
         parts.append("New: " + "; ".join(news) + ".")
+    ready = ready_context(st, ledger)
+    if ready:
+        parts.append(ready)
     if pending:
         parts.append(f"Arena: {pending}")
     return " ".join(parts)
@@ -193,7 +215,10 @@ def daily_greeting(st: dict, ledger: dict) -> Optional[str]:
         _paint(f"{st['name']} the {sp.name}", GOLD, bold=True),
         f"Lv {state.level(st, ledger)} · {sp.element} · {rec.get('wins', 0)}W-{rec.get('losses', 0)}L",
     ]
-    if nxt:
+    ready = state.ready_skills(st, ledger)
+    if ready:
+        text.append(_paint(f"✨ {len(ready)} upgrade{'s' if len(ready) > 1 else ''} ready to learn!", GOLD, bold=True))
+    elif nxt:
         text.append(f"next: {nxt['name']} {nxt['pct']}%")
     art = blocks.lines(look, color=use_color())
     return "\n" + _side_by_side(art, blocks.width(look), text) + "\n"
@@ -212,7 +237,7 @@ def _steps(fmt: str) -> str:
             "3) run `promptlings hatch <species> --name \"<name>\"`; 4) ask how it should look in their own "
             "words (or keep the default), run `promptlings customize \"<their words verbatim>\"`, and paint "
             "details the presets can't cover as the onboarding skill describes; 5) ask 'Lock it in?' (Lock it "
-            "in / Change something); 6) run `promptlings seal`. Then continue with the user's request.")
+            "in / Change something); 6) run `promptlings seal`; 7) if `seal` reports earned upgrades, let the user pick ONE to learn first (ask with the skill names, kinds and a few words each; options are only the ready skills plus 'Later'), run `promptlings learn <id>`, and mention `promptlings learn` for the rest. Never pick for them. Then continue with the user's request.")
 
 
 def onboarding_prompt(fmt: str, resume: Optional[dict] = None) -> Optional[tuple[str, str]]:
@@ -279,11 +304,14 @@ def creature_card(st: dict, ledger: dict, headline: str) -> str:
     sp = state.species_of(st)
     text = [_paint(headline, GOLD, bold=True),
             f"{st['name']} the {sp.name} · Lv {state.level(st, ledger)} · {sp.element}"]
+    ready = state.ready_skills(st, ledger) if state.is_sealed(st) else []
+    if ready:
+        text.append(f"✨ {len(ready)} more upgrade{'s' if len(ready) > 1 else ''} ready to learn")
     return "\n" + _side_by_side(blocks.lines(look, color=use_color()), blocks.width(look), text) + "\n"
 
 
 _TOOL_HEADLINES = (("seal", "LOCKED IN!"), ("hatch", "IT HATCHED!"), ("customize", "NEW LOOK!"),
-                   ("show", "HI THERE!"))
+                   ("show", "HI THERE!"), ("learn [\\w.-]+", "NEW SKILL!"))
 
 
 def app_card() -> Optional[tuple[str, str]]:
@@ -352,18 +380,22 @@ def _messages(event: str, fmt: str, payload: dict) -> Optional[tuple[str, str]]:
         return starter_gallery(fmt, str(payload.get("session_id", "")))
     if not state.is_sealed(st) and event == "session-start":
         return onboarding_prompt(fmt, resume=st)
-    news = unlock_news(st, state.refresh_unlocks(st, ledger))
+    # upgrades are announced once the look is final (seal lists the nest-egg ones itself)
+    news = unlock_news(st, state.refresh_unlocks(st, ledger)) if state.is_sealed(st) else []
     arena_user, arena_agent = _arena_updates(fmt)
     if event == "session-start":
         pending = pending_summary()
-        user_bits = news + arena_user + ([pending] if pending and not arena_user else [])
+        user_bits = arena_user + ([pending] if pending and not arena_user else [])
         greeting = daily_greeting(st, ledger)
-        user_msg = "\n".join(filter(None, [greeting, " · ".join(user_bits)]))
+        user_msg = "\n".join(filter(None, [greeting, upgrade_banner(news) if news else "",
+                                            " · ".join(user_bits)]))
         return user_msg, " ".join([_agent_context(st, ledger, news, pending)] + arena_agent)
     if not news and not arena_user:
         return None  # stay silent on ordinary prompts
-    context = " ".join(([f"Promptlings news: {'; '.join(news)}."] if news else []) + arena_agent)
-    return " · ".join(news + arena_user), context
+    context = " ".join(([f"Promptlings news: {'; '.join(news)}. {ready_context(st, ledger)}"
+                         + (" Tell the user about the new upgrade in one line at the start of your reply."
+                            if fmt != "json" else "")] if news else []) + arena_agent)
+    return "\n".join(([upgrade_banner(news)] if news else []) + arena_user), context
 
 
 _EVENT_NAMES = {"session-start": "SessionStart", "prompt-submit": "UserPromptSubmit",

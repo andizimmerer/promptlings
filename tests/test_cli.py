@@ -81,9 +81,33 @@ class CliTest(unittest.TestCase):
             self.assertEqual(code, 0, argv)
             self.assertTrue(out.strip(), argv)
         self.assertIn("???", run("tree")[1])
+        self.assertEqual(run("loadout", "fire_breath", "headbutt")[0], 1)  # earned, not learned yet
+        self.assertEqual(run("learn", "fire_breath")[0], 1)  # look not sealed yet
+        code, out = run("seal")
+        self.assertIn("promptlings learn fire_breath", out)
+        self.assertIn("READY", run("tree")[1])
+        self.assertIn("Fire Breath", run("learn")[1])
+        code, out = run("learn", "fire", "breath")
+        self.assertEqual(code, 0)
+        self.assertIn("learned Fire Breath", out)
+        self.assertEqual(run("learn", "fire_breath")[0], 1)  # already learned
         self.assertEqual(run("loadout", "fire_breath", "headbutt")[0], 0)
         self.assertEqual(run("loadout", "inferno")[0], 1)
         self.assertEqual(run("customize", "--add", "jetpack")[0], 1)
+
+    def test_hook_announces_new_upgrade_once(self) -> None:
+        self.hatch()
+        self.assertEqual(run("seal")[0], 0)
+        run("status")  # the CLI's own notice must not swallow the chat one
+        payload = json.loads(run("hook", "prompt-submit")[1])
+        self.assertIn("UPGRADE READY", payload["systemMessage"])
+        self.assertIn("Fire Breath", payload["systemMessage"])
+        ctx = payload["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("promptlings learn fire_breath", ctx)
+        self.assertIn("Never learn skills on your own", ctx)
+        self.assertEqual(run("hook", "prompt-submit")[1].strip(), "")  # only once
+        codex = json.loads(run("hook", "prompt-submit", "--format", "codex")[1] or "{}")
+        self.assertEqual(codex, {})
 
     def test_hook_session_start(self) -> None:
         code, out = run("hook", "session-start")

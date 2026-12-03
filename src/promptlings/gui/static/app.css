@@ -392,6 +392,13 @@ details.box > .box-body { padding: 0 1rem 1rem; }
 .node.locked .node-name { color: var(--muted); }
 .node.ready .node-gem { background: color-mix(in srgb, var(--el) 45%, var(--panel-3)); }
 .node.secret { border-style: dashed; }
+.node.learnable { border-color: var(--gold); animation: learn-glow 1.6s ease-in-out infinite; }
+.node .learn-flag { position: absolute; top: -8px; left: -6px; background: var(--good); color: #062010; border-radius: 6px; font: 800 .55rem var(--font-pixel); padding: .1em .35em; letter-spacing: .06em; }
+@keyframes learn-glow { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 30%, transparent); } }
+.upgrades { border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); }
+.upgrades .badge { display: inline-flex; align-items: center; gap: .35em; text-decoration: none; }
+.upgrades .px-icon { width: 14px; height: 14px; }
+@media (prefers-reduced-motion: reduce) { .node.learnable { animation: none; } }
 .node.secret.locked .node-gem { background: repeating-linear-gradient(45deg, var(--panel-3) 0 4px, var(--panel-2) 4px 8px); }
 .node .equipped { position: absolute; top: -8px; right: -6px; background: var(--gold); color: #241a00; border-radius: 6px; font: 800 .55rem var(--font-pixel); padding: .1em .35em; letter-spacing: .06em; }
 .node.capstone { box-shadow: 0 0 0 2px color-mix(in srgb, var(--el) 35%, transparent); }

@@ -13,6 +13,8 @@
 - Totals go into a ledger of **daily buckets** `{date: {model: {input, output, cache_read, messages}}}`, with a byte offset per file.
   Claude Code deletes old logs, so the ledger must keep the totals itself.
 - What counts: tokens from the hatch date onward, plus a one-time "nest egg" of the 14 days before hatching.
+- Token goals **earn** skills automatically; the user **learns** them by choice (`promptlings learn`, the app's skill
+  tree, or by telling the agent). Learning a skill is what opens the next tier of its branch. Levels stay automatic.
 
 ## Elements (type chart)
 ember, tide, bloom, stone, volt, gale, plus the rare *glitch* element (×1.25 against everything).

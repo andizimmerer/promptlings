@@ -11,6 +11,6 @@ Everything goes through the `promptlings` command, which needs only Python 3. If
 
 **Art:** in Claude Code, Promptlings hooks draw the creature in color whenever you run `promptlings show`, `hatch`, `customize` or `seal`, so never paste sprites yourself. In other agents, paste the output of `promptlings show --format emoji` inside a fenced code block. Tables and text output are often collapsed in the UI, so copy what matters into your reply.
 
-1. Run `promptlings status` and tell the user what they'd lose: level and unlocked skills (they come back as token usage is recounted from the new hatch date with a 14-day nest egg), the battle record and form. Their token history and arena settings are kept.
+1. Run `promptlings status` and tell the user what they'd lose: level and learned skills (they come back as upgrades to pick again, since token usage is recounted from the new hatch date with a 14-day nest egg), the battle record and form. Their token history and arena settings are kept.
 2. Ask for confirmation (in Claude Code with AskUserQuestion: "Release <name>" / "Keep <name>"). Never reset without an explicit yes.
 3. On yes, run `promptlings reset --yes`, then run the **onboarding** skill right away to hatch the new Promptling.

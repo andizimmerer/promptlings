@@ -50,4 +50,8 @@ Mutations (spiky tails, wings, crystal armor, crowns) can't be painted on as rea
 
 ## 4. Lock it in
 
-The hook shows the result in color after every `hatch` / `customize` (elsewhere: paste `promptlings show --format emoji` in a code block). Ask "Lock it in?" with the options **Lock it in** or **Change something**. Repeat step 3 until they're happy, then run `promptlings seal`. Briefly mention that it levels up from their token usage (`/promptlings:skill-tree`) and can fight coworkers (`/promptlings:arena`).
+The hook shows the result in color after every `hatch` / `customize` (elsewhere: paste `promptlings show --format emoji` in a code block). Ask "Lock it in?" with the options **Lock it in** or **Change something**. Repeat step 3 until they're happy, then run `promptlings seal`.
+
+## 5. First upgrades (the user chooses)
+
+Tokens from the 14 days before hatching count, so `seal` often reports skills that are already **earned but not learned**. Learning them is the user's reward, so never pick for them: ask which one to learn first (options: the ready skills with their kind and a few words, plus "Later"), run `promptlings learn <id>`, and say the rest wait in `promptlings learn` or the app's skill tree. Briefly mention that it levels up from their token usage (`/promptlings:skill-tree`) and can fight coworkers (`/promptlings:arena`).

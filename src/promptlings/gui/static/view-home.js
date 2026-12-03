@@ -17,7 +17,7 @@ export function renderHome(el, ctx) {
     fill(el, 
       h("div", { class: "home-grid" },
         hero(c, stage),
-        h("div", { class: "home-side" }, nextUnlock(c), record(c, ctx), news(ctx.store.summary.news))));
+        h("div", { class: "home-side" }, upgrades(c), nextUnlock(c), record(c, ctx), news(ctx.store.summary.news))));
   };
   el.refresh = draw;
   draw();
@@ -60,7 +60,17 @@ function hero(c, stage) {
       h("div", {}, h("h3", {}, "Loadout"),
         h("div", { class: "loadout-chips" }, c.loadout_names.map((n) => h("span", { class: "badge badge-el", style: { "--el": c.element_color } }, n))),
         h("p", { class: "dim", style: { fontSize: ".8rem", margin: ".6rem 0 0" } },
-          `${c.unlocked.length}/${c.skill_total} skills unlocked · `, h("a", { href: "#/skills" }, "open the skill tree")))));
+          `${c.unlocked.length}/${c.skill_total} skills learned · `, h("a", { href: "#/skills" }, "open the skill tree")))));
+}
+
+function upgrades(c) {
+  if (!c.ready || !c.ready.length) return null;
+  const n = c.ready.length;
+  return h("section", { class: "panel upgrades" },
+    h("div", { class: "panel-head" }, h("h2", {}, `✨ ${n} upgrade${n > 1 ? "s" : ""} ready!`)),
+    h("p", { class: "muted", style: { margin: "0 0 .7rem" } }, "Your tokens earned these. Pick what to learn:"),
+    h("div", { class: "chips" }, c.ready.map((s) => h("a", { class: "badge badge-el", href: `#/skills/${encodeURIComponent(s.id)}`, style: { "--el": s.element_color } },
+      icon(s.element), s.name))));
 }
 
 function nextUnlock(c) {

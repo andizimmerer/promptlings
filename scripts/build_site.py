@@ -699,8 +699,8 @@ def skills_section(art: Art, css: List[str]) -> str:
                  f'<span>{esc(sp.name)}</span>')
         items.append((sp.id, label, panel))
     lead = ("Every species has three branches of three tiers, a capstone that needs two branches finished, and a "
-            "secret. Skills unlock from token goals on specific model families, so Claude-only and Codex-only "
-            "players can both get there.")
+            "secret. Token goals on specific model families earn skills, so Claude-only and Codex-only "
+            "players can both get there. Earned skills wait until you choose to learn them, one at a time.")
     return section("skills", "🌳", "Skill trees", lead, radio_tabs("tree", items, css, "species-tabs"))
 
 
@@ -752,7 +752,7 @@ def levels_section() -> str:
 <div class="card pad"><h3>Level curve</h3>
 <p class="formula"><code>xp = output + input / 50</code><br><code>level = 1 + (xp / 5000)<sup>0.4</sup></code> (max {state.MAX_LEVEL})</p>
 {chart}<ol class="mlegend">{"".join(mlegend)}</ol><p class="muted small">Milestones assume a heavy user (~{fmt_tokens(HEAVY_OUT)} output + {fmt_tokens(HEAVY_IN)}
-input a day = {fmt_tokens(heavy_xp)} XP/day). New creatures start with a {state.NEST_EGG_DAYS}-day nest egg of past usage.</p></div>
+input a day = {fmt_tokens(heavy_xp)} XP/day). New creatures start with a {state.NEST_EGG_DAYS}-day nest egg of past usage: the skills it earns wait as upgrades for you to pick.</p></div>
 <div class="card pad"><h3>Unlock thresholds</h3>{table}
 <p class="muted small">Power and endurance accept either model family listed on the skill. Capstones need
 {fmt_tokens(content.OUT[4])} output <b>or</b> {fmt_tokens(content.INP[4])} input on any model, plus both prerequisite skills.

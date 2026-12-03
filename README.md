@@ -58,6 +58,7 @@ Then just type **`promptlings`**:
 
 ```sh
 promptlings                 # your creature (or hatch one, guided)
+promptlings learn           # pick upgrades your tokens earned
 promptlings tree            # skill tree and next unlocks
 promptlings wild            # practice battle
 promptlings fight mira      # challenge a coworker
@@ -73,10 +74,11 @@ There is nothing to set up by hand. The **first time you start a session** after
 2. **Name it.**
 3. **Describe its look in your own words**: *"lavender with a red lightning scar, sleepy eyes and a tiny top hat"*. Presets cover colors, eyes and accessories. Anything else (scars, freckles, a mustache…) the agent paints onto the sprite pixel by pixel.
 4. **Lock it in.** From then on it looks the way it looks.
+5. **Pick your first upgrades.** Your last 14 days of prompting count, so you usually start with a few skills *earned*. Nothing is learned automatically: you choose which to learn, one at a time.
 
-Say "Not now" and you'll be asked again next session. Changed your mind later? **`/promptlings:reset`** (or "reset my promptling") releases it and starts onboarding again. Your token history is kept, and a fresh creature starts with a 14-day "nest egg" of recent usage, so it rarely hatches at level 1.
+Say "Not now" and you'll be asked again next session. Changed your mind later? **`/promptlings:reset`** (or "reset my promptling") releases it and starts onboarding again. Your token history is kept, and a fresh creature starts with a 14-day "nest egg" of recent usage, so it rarely hatches at level 1 and usually has a few upgrades waiting.
 
-After that, just ask: *"show my promptling"*, *"what's my next unlock?"*, *"fight a wild one"*. Or use the terminal: just type `promptlings` (see above).
+After that, just ask: *"show my promptling"*, *"what can I learn?"*, *"what's my next unlock?"*, *"fight a wild one"*. Or use the terminal: just type `promptlings` (see above).
 
 ## The app
 

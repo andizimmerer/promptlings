@@ -10,7 +10,7 @@ const COL_TITLE = { power: "Power", endurance: "Endurance", mastery: "Mastery" }
 export function renderSkills(el, ctx, r) {
   el.append(h("div", { class: "page-head" },
     h("div", {}, h("h1", {}, icon("skills"), "Skill tree"),
-      h("p", {}, "Skills unlock from token goals on specific models. Some change how your Promptling looks."))),
+      h("p", {}, "Token goals on specific models earn skills. You choose which to learn. Some change how your Promptling looks."))),
     h("div", { class: "loading" }, "Loading the tree…"));
   let selected = r.arg ? decodeURIComponent(r.arg) : null;
   let tree = null;
@@ -28,16 +28,20 @@ export function renderSkills(el, ctx, r) {
   function draw() {
     const nodes = tree.nodes;
     if (!selected || !nodes.some((n) => n.id === selected)) {
+      const ready = nodes.find((n) => n.ready);
       const next = ctx.store.summary.creature && ctx.store.summary.creature.next_unlock;
-      selected = next ? next.id : nodes[0].id;
+      selected = ready ? ready.id : next ? next.id : nodes[0].id;
     }
+    const readyCount = nodes.filter((n) => n.ready).length;
     const graph = treeGraph(nodes, selected, (id) => { selected = id; draw(); });
     const loadout = loadoutEditor(tree, ctx, async () => { await load(); });
     fill(el, 
       h("div", { class: "page-head" },
         h("div", {}, h("h1", {}, icon("skills"), "Skill tree"),
-          h("p", {}, "Skills unlock from token goals on specific models. Some change how your Promptling looks.")),
-        h("span", { class: "badge badge-gold" }, `${nodes.filter((n) => n.unlocked).length}/${nodes.length} unlocked`)),
+          h("p", {}, "Token goals on specific models earn skills. You choose which to learn. Some change how your Promptling looks.")),
+        h("div", { class: "tool-row" },
+          readyCount ? h("span", { class: "badge badge-good" }, `✨ ${readyCount} ready to learn`) : null,
+          h("span", { class: "badge badge-gold" }, `${nodes.filter((n) => n.unlocked).length}/${nodes.length} learned`))),
       h("div", { class: "skills-layout" },
         h("section", { class: "panel tree", "aria-label": "Skill tree" }, graph),
         h("div", { class: "detail" }, nodeDetail(nodes.find((n) => n.id === selected), nodes, tree, ctx, load), loadout)));
@@ -57,6 +61,7 @@ function place(n) {
 
 function nodeState(n) {
   if (n.unlocked) return "unlocked";
+  if (n.ready) return "learnable";
   if (n.prereqs_met) return "ready";
   return "locked";
 }
@@ -68,17 +73,18 @@ function treeGraph(nodes, selected, onSelect) {
     const { row, col } = place(n);
     const st = nodeState(n);
     const btn = h("button", {
-      class: `node ${st === "unlocked" ? "" : "locked"} ${st === "ready" ? "ready" : ""} ${n.secret ? "secret" : ""} ${n.branch === "capstone" ? "capstone" : ""}`,
+      class: `node ${st === "unlocked" || st === "learnable" ? "" : "locked"} ${st === "ready" ? "ready" : ""} ${st === "learnable" ? "learnable" : ""} ${n.secret ? "secret" : ""} ${n.branch === "capstone" ? "capstone" : ""}`,
       style: { "--el": n.element_color, gridRow: row, gridColumn: col },
       dataset: { id: n.id }, role: "listitem", "aria-pressed": String(n.id === selected),
-      "aria-label": `${n.name}, ${n.unlocked ? "unlocked" : `locked, ${n.pct}%`}`,
+      "aria-label": `${n.name}, ${n.unlocked ? "learned" : n.ready ? "ready to learn" : `locked, ${n.pct}%`}`,
       onclick: () => onSelect(n.id),
     },
       h("span", { class: "node-gem" }, icon(n.hidden ? "glitch" : n.unlocked || st === "ready" ? n.element : "egg")),
       h("span", { class: "node-name" }, n.name),
       h("span", { class: "node-sub" }, n.branch === "start" ? "Starter" : n.branch === "capstone" ? "Capstone" : n.secret ? "Secret" : `Tier ${n.tier}`),
-      n.unlocked ? null : progressBar(n.pct, n.element_color, `${n.pct}%`),
-      n.in_loadout ? h("span", { class: "equipped" }, "ACTIVE") : null);
+      n.unlocked || n.ready ? null : progressBar(n.pct, n.element_color, `${n.pct}%`),
+      n.in_loadout ? h("span", { class: "equipped" }, "ACTIVE") : null,
+      n.ready ? h("span", { class: "learn-flag" }, "LEARN!") : null);
     grid.append(btn);
   }
   grid.append(h("div", { class: "tree-col-head", style: { gridRow: 6, gridColumn: 1, alignSelf: "center" } }, "Ultimate"));
@@ -115,10 +121,11 @@ function nodeDetail(n, nodes, tree, ctx, reload) {
     h("div", {}, h("b", {}, n.power ? String(n.power) : "-"), h("span", {}, "power")),
     h("div", {}, h("b", {}, `${n.accuracy}%`), h("span", {}, "accuracy")),
     h("div", {}, h("b", {}, n.kind_label), h("span", {}, "kind")));
-  const reqs = n.unlocked ? h("p", { class: "badge badge-good", style: { justifySelf: "start", margin: 0 } }, "Unlocked")
+  const reqs = n.unlocked ? h("p", { class: "badge badge-good", style: { justifySelf: "start", margin: 0 } }, "Learned")
+    : n.ready ? h("p", { class: "muted", style: { margin: 0 } }, "Earned! Your tokens hit the goal. Learn it whenever you like.")
     : h("div", { style: { display: "grid", gap: ".5rem" } },
         h("h3", { style: { margin: 0 } }, "How to unlock"),
-        !n.prereqs_met && n.prereq_names.length ? h("p", { class: "muted", style: { margin: 0 } }, `First unlock ${n.prereq_names.join(" and ")}.`) : null,
+        !n.prereqs_met && n.prereq_names.length ? h("p", { class: "muted", style: { margin: 0 } }, `First learn ${n.prereq_names.join(" and ")}.`) : null,
         n.hidden ? h("p", { class: "muted", style: { margin: 0 } }, "Keep prompting. Secrets reveal themselves.") : null,
         n.requirements.map((alt, i) => [
           i ? h("div", { class: "alt-or" }, "— OR —") : null,
@@ -127,7 +134,17 @@ function nodeDetail(n, nodes, tree, ctx, reload) {
             progressBar(c.pct, n.element_color, c.text)))),
         ]));
   let action = null;
-  if (n.unlocked && n.active) {
+  if (n.ready) {
+    action = h("button", { class: "btn btn-primary learn-btn" }, `✨ Learn ${n.name}`);
+    action.addEventListener("click", async () => {
+      try {
+        await busy(action, post("/api/learn", { id: n.id }));
+        toast(`${n.name} learned!${n.mutation ? ` Look: + ${n.mutation.replace(/_/g, " ")}` : ""}`, "good");
+        await ctx.refresh();
+        reload();
+      } catch (e) { toast(e.message, "bad"); }
+    });
+  } else if (n.unlocked && n.active) {
     const inLoadout = tree.loadout.includes(n.id);
     action = h("button", { class: `btn ${inLoadout ? "btn-ghost" : "btn-primary"}` }, inLoadout ? "Remove from loadout" : "Add to loadout");
     action.addEventListener("click", async () => {
@@ -143,7 +160,7 @@ function nodeDetail(n, nodes, tree, ctx, reload) {
   }
   return h("section", { class: "panel", style: { display: "grid", gap: ".9rem" }, "aria-live": "polite" },
     h("div", { class: "detail-head" },
-      h("span", { class: "node-gem", style: { "--el": n.element_color, background: state === "unlocked" ? n.element_color : "var(--panel-3)" } },
+      h("span", { class: "node-gem", style: { "--el": n.element_color, background: state === "unlocked" || state === "learnable" ? n.element_color : "var(--panel-3)" } },
         icon(n.hidden ? "glitch" : n.element)),
       h("div", {}, h("h2", {}, n.name),
         h("div", { class: "hero-tags" },

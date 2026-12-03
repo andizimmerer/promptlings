@@ -163,8 +163,8 @@ class App:
                 self._ledger = usage.scan()
                 self._scanned = time.monotonic()
                 st = state.load()
-                if st is not None:
-                    self.add_news(hooks.unlock_news(st, state.refresh_unlocks(st, self._ledger)), "unlock")
+                if st is not None and state.is_sealed(st):
+                    self.add_news(hooks.unlock_news(st, state.refresh_unlocks(st, self._ledger, "gui")), "unlock")
             return self._ledger
 
     def add_news(self, lines: list[str], kind: str = "info") -> None:
@@ -212,6 +212,9 @@ class App:
             "blurb": sp.blurb, "description": st.get("description", ""),
             "base_paint": len(st.get("paint", {})),
             "sprite": sprite(d["appearance"]),
+            "ready": [{"id": s.id, "name": s.name, "element": s.element, "kind": s.kind,
+                       "mutation": s.mutation, "element_color": element_color(s.element)}
+                      for s in state.ready_skills(st, ledger)] if state.is_sealed(st) else [],
         }
 
     def species(self) -> dict:
@@ -300,7 +303,6 @@ class App:
                 raise ApiError(f"you already have {old['name']}; reset first to hatch a new one", 409)
             species = _str(body, "species", 20) or ""
             st = state.hatch(species.lower(), _str(body, "name", 100) or "")
-            state.refresh_unlocks(st, self.ledger())
             return self.creature_view(st, self.ledger())
 
     def _look_kwargs(self, body: dict) -> tuple[dict, describe.Interpretation]:
@@ -357,6 +359,19 @@ class App:
                 hooks.allow_onboarding()
                 self.news.clear()
             return {"released": released, "name": st["name"] if st else None}
+
+    def learn(self, body: dict) -> dict:
+        with self.lock:
+            st = self._creature()
+            if not state.is_sealed(st):
+                raise ApiError("finish hatching first", 409)
+            try:
+                skill = state.learn(st, self.ledger(), _str(body, "id", 80) or "")
+            except ValueError as e:
+                raise ApiError(str(e)) from None
+            extra = f" (+ {skill.mutation.replace('_', ' ')})" if skill.mutation else ""
+            self.add_news([f"{st['name']} learned {skill.name}!{extra}"], "unlock")
+            return {"learned": skill.id, "name": skill.name, "creature": self.creature_view(st, self.ledger())}
 
     def loadout(self, body: dict) -> dict:
         with self.lock:
