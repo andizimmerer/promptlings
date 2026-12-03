@@ -160,3 +160,18 @@ class HookArtTest(unittest.TestCase):
         self.assertIn("Volta the Sparkowl", out["systemMessage"])
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PostToolUse")
         self.assertEqual(self.hook("post-tool", {"tool_name": "Bash", "tool_input": {"command": "ls -la"}}), {})
+
+    def test_post_tool_app_card(self) -> None:
+        gui = Path(os.environ["PROMPTLINGS_HOME"]) / "gui.json"
+        gui.parent.mkdir(parents=True, exist_ok=True)
+        gui.write_text(json.dumps({"url": "https://abc.lhr.life/#t=secret", "kind": "tunnel", "private": False,
+                                   "note": "PUBLIC tunnel via localhost.run"}))
+        out = self.hook("post-tool", {"tool_name": "Bash", "tool_input": {"command": "promptlings gui"}})
+        msg = out["systemMessage"]
+        self.assertIn("https://abc.lhr.life/#t=secret", msg)
+        self.assertIn("Scan with your phone", msg)
+        self.assertIn("PUBLIC", msg)
+        self.assertEqual(self.hook("post-tool", {"tool_input": {"command": "promptlings gui --stop"}}), {})
+        gui.write_text(json.dumps({"url": "http://127.0.0.1:5000/#t=x", "kind": "local", "private": True}))
+        msg = self.hook("post-tool", {"tool_input": {"command": "promptlings gui"}})["systemMessage"]
+        self.assertNotIn("Scan with your phone", msg)

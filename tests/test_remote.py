@@ -22,16 +22,31 @@ class FakeProc:
 
 
 class RemoteTest(unittest.TestCase):
-    def test_desktop_auto_is_local(self):
-        route = remote.choose("auto", 5000, env={"DISPLAY": ":0"})
-        self.assertEqual(route.kind, "local")
-        self.assertEqual(route.url("tok"), "http://127.0.0.1:5000/#t=tok")
+    def test_desktop_auto_adds_the_lan_for_phones(self):
+        with mock.patch.object(remote, "tailscale_ip", return_value=None), \
+                mock.patch.object(remote, "lan_ip", return_value="192.168.1.5"):
+            self.assertEqual(remote.plan("auto", {"DISPLAY": ":0"}), ("lan", "0.0.0.0"))
+            route = remote.choose("lan", 5000, env={"DISPLAY": ":0"})
+        self.assertEqual(route.url("tok"), "http://192.168.1.5:5000/#t=tok")
         self.assertIn("localhost:5000", route.allowed_hosts)
+        with mock.patch.object(remote, "tailscale_ip", return_value=None), \
+                mock.patch.object(remote, "lan_ip", return_value=None):
+            self.assertEqual(remote.plan("auto", {"DISPLAY": ":0"}), ("local", "127.0.0.1"))
+
+    def test_headless_without_private_route_tunnels_automatically(self):
+        with mock.patch.object(remote, "tailscale_ip", return_value=None), \
+                mock.patch("shutil.which", side_effect=lambda t: "/usr/bin/ssh" if t == "ssh" else None):
+            self.assertEqual(remote.plan("auto", {"SSH_CONNECTION": "x"}), ("tunnel", "127.0.0.1"))
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(remote.choose("tunnel", 5000).kind, "local")  # automatic: falls back
+            with self.assertRaises(RuntimeError):
+                remote.choose("tunnel", 5000, explicit=True)
 
     def test_codespaces(self):
         env = {"CODESPACES": "true", "CODESPACE_NAME": "fluffy-space-abc",
                "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN": "app.github.dev", "SSH_CONNECTION": "x"}
-        route = remote.choose("auto", 5000, env=env)
+        self.assertEqual(remote.plan("auto", env)[0], "cloud")
+        route = remote.choose("cloud", 5000, env=env)
         self.assertEqual(route.kind, "codespaces")
         self.assertEqual(route.base_url, "https://fluffy-space-abc-5000.app.github.dev")
         self.assertEqual(route.bind, "127.0.0.1")
@@ -41,16 +56,15 @@ class RemoteTest(unittest.TestCase):
         route = remote.cloud_dev_route(8080, {"GITPOD_WORKSPACE_URL": "https://andi-promptlings-x1.ws-eu.gitpod.io"})
         self.assertEqual(route.base_url, "https://8080-andi-promptlings-x1.ws-eu.gitpod.io")
 
-    def test_headless_prefers_tailscale_and_never_lan_or_tunnel(self):
+    def test_headless_prefers_tailscale(self):
         with mock.patch.object(remote, "tailscale_ip", return_value="100.101.102.103"):
-            route = remote.choose("auto", 5000, env={"SSH_CONNECTION": "1 2 3 4"})
+            self.assertEqual(remote.plan("auto", {"SSH_CONNECTION": "1 2 3 4"}), ("tailscale", "100.101.102.103"))
+            route = remote.choose("tailscale", 5000)
         self.assertEqual((route.kind, route.bind), ("tailscale", "100.101.102.103"))
-        with mock.patch.object(remote, "tailscale_ip", return_value=None):
-            self.assertEqual(remote.choose("auto", 5000, env={"SSH_CONNECTION": "x"}).kind, "local")
 
     def test_lan(self):
         with mock.patch.object(remote, "lan_ip", return_value="192.168.1.5"):
-            route = remote.choose("lan", 5000)
+            route = remote.choose("lan", 5000, explicit=True)
         self.assertEqual((route.bind, route.base_url), ("0.0.0.0", "http://192.168.1.5:5000"))
         self.assertIn("192.168.1.5:5000", route.allowed_hosts)
 
@@ -75,7 +89,7 @@ class RemoteTest(unittest.TestCase):
 
     def test_unknown_mode(self):
         with self.assertRaises(ValueError):
-            remote.choose("carrier-pigeon", 5000)
+            remote.plan("carrier-pigeon")
 
 
 if __name__ == "__main__":

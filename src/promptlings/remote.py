@@ -2,8 +2,8 @@
 
 ``choose(mode, port)`` returns a :class:`Route` saying where the server should
 listen, which ``Host`` headers to accept, and the URL to show (and put in a QR
-code). Private routes are preferred. A public tunnel is only ever opened when
-asked for explicitly (``mode="tunnel"``).
+code). Private routes are preferred; a public tunnel is the last resort, used
+automatically only on a headless machine that has no private route.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 MODES = ("auto", "local", "lan", "tailscale", "tunnel")
@@ -172,33 +172,66 @@ def _headless(env: dict) -> bool:
         and not os.path.exists("/System/Library")  # macOS always has a display
 
 
-def choose(mode: str, port: int, env: Optional[dict] = None) -> Route:
-    """The route for ``mode``; ``auto`` = local on a desktop, else the best private route."""
+def plan(mode: str, env: Optional[dict] = None) -> Tuple[str, str]:
+    """(concrete mode, address to bind) for ``mode``, without side effects.
+
+    ``auto`` picks the best route that lets a phone in: a cloud dev box's
+    forwarded URL, then Tailscale, then the local network on a desktop, and on a
+    headless machine with none of those a temporary HTTPS tunnel.
+    """
     env = os.environ if env is None else env
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}; choose from {', '.join(MODES)}")
+    if mode == "auto":
+        if cloud_dev_route(0, env):
+            mode = "cloud"
+        elif tailscale_ip():
+            mode = "tailscale"
+        elif not _headless(env):
+            mode = "lan" if lan_ip() else "local"
+        else:
+            mode = "tunnel" if any(shutil.which(tool) for tool, _, _ in _TUNNELS) else "local"
+    bind = {"lan": "0.0.0.0", "tailscale": tailscale_ip() or "127.0.0.1"}.get(mode, "127.0.0.1")
+    return mode, bind
+
+
+def choose(mode: str, port: int, env: Optional[dict] = None, explicit: bool = False) -> Route:
+    """The route for a mode from :func:`plan` (call after the server listens: a tunnel connects to it).
+
+    Unless the user asked for this mode ``explicit``-ly, failures fall back to local.
+    """
+    env = os.environ if env is None else env
+    if mode == "auto":
+        mode, _ = plan(mode, env)
+    if mode == "cloud":
+        route = cloud_dev_route(port, env)
+        if route:
+            return route
+        mode = "local"
     if mode == "tunnel":
-        return tunnel_route(port)
+        try:
+            return tunnel_route(port)
+        except RuntimeError:
+            if explicit:
+                raise
+            return local_route(port)
     if mode == "lan":
         route = lan_route(port, lan_ip())
-        if route is None:
+        if route is None and explicit:
             raise RuntimeError("no local network address found")
-        return route
+        return route or local_route(port)
     if mode == "tailscale":
         route = tailscale_route(port, tailscale_ip())
-        if route is None:
+        if route is None and explicit:
             raise RuntimeError("Tailscale isn't running here (`tailscale ip -4` found nothing)")
-        return route
-    if mode == "local" or not _headless(env):
-        return local_route(port)
-    return (cloud_dev_route(port, env) or tailscale_route(port, tailscale_ip())
-            or local_route(port))
+        return route or local_route(port)
+    if mode not in MODES:
+        raise ValueError(f"unknown mode {mode!r}; choose from {', '.join(MODES)}")
+    return local_route(port)
 
 
 def hint(port: int) -> str:
     """What to try when the chosen route is local but there is no browser here."""
-    return ("No browser on this machine? Options:\n"
-            "  promptlings gui --share lan        phone on the same Wi-Fi\n"
-            "  promptlings gui --share tailscale  phone on your tailnet (private)\n"
+    return ("Couldn't make this reachable from a phone automatically. Options:\n"
             f"  ssh -L {port}:localhost:{port} <this-host>   then open the link on your laptop\n"
-            "  promptlings gui --share tunnel     temporary PUBLIC https link (opt-in)")
+            "  install Tailscale (private) or cloudflared, then run `promptlings gui` again")

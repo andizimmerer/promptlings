@@ -286,11 +286,36 @@ _TOOL_HEADLINES = (("seal", "LOCKED IN!"), ("hatch", "IT HATCHED!"), ("customize
                    ("show", "HI THERE!"))
 
 
+def app_card() -> Optional[tuple[str, str]]:
+    """After `promptlings gui`: the app's link and a QR code for phones, from gui.json."""
+    try:
+        info = json.loads((home() / "gui.json").read_text())
+        url = str(info["url"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    lines = ["", _paint("YOUR PROMPTLING APP IS OPEN", GOLD, bold=True), "", url]
+    if info.get("kind") != "local":
+        from promptlings import qr
+
+        try:
+            lines += ["", "Scan with your phone:", qr.terminal(url, color=use_color())]
+        except ValueError:
+            pass
+    note = str(info.get("note") or "")
+    if note:
+        lines += ["", _paint(note, (255, 120, 80), bold=True) if info.get("private") is False else note]
+    return ("\n".join(lines) + "\n",
+            "The Promptlings app is running; the user sees its link and QR code. Don't repeat the link "
+            "unless asked; it stops by itself after 30 idle minutes (`promptlings gui --stop` stops it now).")
+
+
 def after_tool(payload: dict) -> Optional[tuple[str, str]]:
-    """After the agent runs hatch / customize / seal, show the creature in color."""
+    """After the agent runs hatch / customize / seal / show / gui, show art (or the app link)."""
     tool_input = payload.get("tool_input")
     command = tool_input.get("command", "") if isinstance(tool_input, dict) else tool_input
     command = " ".join(command) if isinstance(command, list) else str(command or "")
+    if re.search(r"promptlings[\"']?\s+gui\b", command) and "--stop" not in command:
+        return app_card()
     headline = next((h for word, h in _TOOL_HEADLINES
                      if re.search(rf"promptlings[\"']?\s+{word}\b", command)), None)
     st = state.load() if headline else None
